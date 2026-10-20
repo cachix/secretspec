@@ -127,6 +127,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Malformed dotenv files and age-decrypted dotenv content no longer expose
+  secret-bearing source text in provider warnings or error diagnostics.
+  In Rust, `SecretSpecError::Dotenv` now contains a sanitized message instead
+  of the raw dotenv parser error.
+
 - The Node SDK reports both the local native addon error and the platform
   package error when neither can be loaded.
 

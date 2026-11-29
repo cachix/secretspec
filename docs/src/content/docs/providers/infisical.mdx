@@ -21,7 +21,7 @@ both Infisical Cloud and self-hosted instances.
 | URI | `infisical://[host]/PROJECT_ID[?options]` |
 | Access | Read and write; version-pinned references are read-only |
 | Best for | Infisical Cloud or self-hosted Infisical deployments |
-| Authentication | Universal Auth machine identity or access token |
+| Authentication | Universal Auth, JWT/OIDC machine identity, or access token |
 | Availability | SecretSpec 0.16+; requires the `infisical` build feature |
 | Default storage | Key `{key}` in `{path}/{project}/{profile}` |
 
@@ -61,6 +61,35 @@ $ export INFISICAL_CLIENT_SECRET=...
 
 The provider exchanges these for a short-lived access token once per run.
 
+### JWT or OIDC machine identity (0.22+)
+
+<VersionCompatibility version="0.22" />
+
+A workload that already holds a JWT can use it instead of a long-lived client
+secret. Configure the machine identity in Infisical for **JWT Auth** (static
+keys or a JWKS) or **OIDC Auth** (OIDC discovery), then name the identity and
+the token source in the URI:
+
+```text
+infisical://vault.example.com/{project-id}?env=prod&auth=jwt&identity_id={identity-id}&jwt_file=/var/run/secrets/infisical/token
+```
+
+- `?auth=jwt` uses Infisical's `jwt-auth` login endpoint; `?auth=oidc` uses
+  `oidc-auth`. The identity's own configuration decides how Infisical validates
+  the token.
+- `?identity_id=` (or `INFISICAL_IDENTITY_ID`) names the machine identity. The
+  ID is an identifier, not a secret.
+- The JWT comes from the `jwt` provider credential or `INFISICAL_JWT`, from
+  `?jwt_file=` or `INFISICAL_JWT_FILE`, or from the Kubernetes ServiceAccount
+  token at `/var/run/secrets/kubernetes.io/serviceaccount/token`. A projected
+  token with a narrower audience is best supplied with `jwt_file`.
+
+The sources are tried in the listed order: `INFISICAL_JWT` overrides
+`?jwt_file=`, and the URI path overrides `INFISICAL_JWT_FILE`.
+
+Neither endpoint needs `client_id`/`client_secret`. This is the path for a
+Kubernetes pod, a CI job with OIDC, or any workload that already has a token.
+
 ### Access token
 
 A token minted elsewhere can be used directly:
@@ -87,10 +116,10 @@ client_id = "keyring"
 client_secret = "keyring"
 ```
 
-The provider declares `client_id` and `client_secret` for Universal Auth, and
-`token` for a ready-made access token. Each falls back to its corresponding
-environment variable when it is not declared. Use
-`secretspec config provider login infisical` to store declared credentials.
+The provider declares `client_id` and `client_secret` for Universal Auth,
+`jwt` for JWT or OIDC auth, and `token` for a ready-made access token. Each
+falls back to its corresponding environment variable when it is not declared.
+Use `secretspec config provider login infisical` to store declared credentials.
 
 ## Provider credentials
 
@@ -101,7 +130,7 @@ environment variable when it is not declared. Use
 ### URI format
 
 ```
-infisical://[host]/{project-id}[?env=slug&path=/prefix&tls=false]
+infisical://[host]/{project-id}[?env=slug&path=/prefix&auth=method&identity_id=id&jwt_file=path&tls=false]
 ```
 
 - `host`: the Infisical instance (falls back to `INFISICAL_DOMAIN`, then the legacy
@@ -109,6 +138,9 @@ infisical://[host]/{project-id}[?env=slug&path=/prefix&tls=false]
 - `{project-id}`: the project's **UUID**, from Project Settings → Project ID
 - `?env=`: environment slug. Without it, the SecretSpec profile names the environment
 - `?path=`: folder prefix holding SecretSpec's secrets (default: `/secretspec`)
+- `?auth=`: authentication method: `universal-auth` (default), `jwt`, or `oidc` (0.22+)
+- `?identity_id=`: machine identity ID for `jwt` or `oidc` auth (0.22+)
+- `?jwt_file=`: file holding the JWT for `jwt` or `oidc` auth (0.22+)
 - `?tls=false`: disable TLS, for self-hosted instances served over plain HTTP
 
 Infisical's API addresses a project by UUID, not by the slug shown in its UI.
@@ -120,6 +152,7 @@ infisical://app.infisical.com/7e2f1a4c-...
 infisical://eu.infisical.com/7e2f1a4c-...
 infisical://vault.example.com/7e2f1a4c-...
 infisical://localhost:8080/7e2f1a4c-...?tls=false
+infisical://vault.example.com/7e2f1a4c-...?env=prod&auth=jwt&identity_id=...&jwt_file=/var/run/secrets/infisical/token
 ```
 
 ### Project configuration

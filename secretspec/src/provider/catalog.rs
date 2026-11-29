@@ -147,7 +147,7 @@ metadata! {
     description: "Infisical secret management",
     schemes: ["infisical"],
     examples: ["infisical://app.infisical.com/{project-id}"],
-    credential_names: ["client_id", "client_secret", "token"],
+    credential_names: ["client_id", "client_secret", "jwt", "token"],
 }
 
 metadata! {

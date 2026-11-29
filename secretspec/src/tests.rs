@@ -7986,7 +7986,7 @@ fn test_provider_override_resolves_global_alias_when_project_providers_present()
 #[cfg(feature = "sqlite")]
 #[test]
 fn an_alias_query_string_reaches_the_provider_and_its_ledger() {
-    use crate::provider::{Address, Provider};
+    use crate::provider::Address;
 
     let _env = scrub_resolution_env();
     let directory = TempDir::new().unwrap();

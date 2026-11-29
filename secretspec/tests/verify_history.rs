@@ -77,7 +77,15 @@ fn a_written_ledger_verifies_and_reports_its_head() {
 
     let set = run(
         dir.path(),
-        &["set", "TOKEN", "s3cr3t", "--provider", "audited"],
+        &[
+            "set",
+            "TOKEN",
+            "s3cr3t",
+            "--provider",
+            "audited",
+            "--reason",
+            "Seed the verify-history test ledger",
+        ],
     );
     assert!(
         set.status.success(),

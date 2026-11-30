@@ -7331,14 +7331,14 @@ impl Secrets {
         self.resolve_named_within(name, Surface::Scoped, |_, value| Ok(value))
     }
 
-    /// Resolve one inline value without generating secrets, refreshing caches
-    /// or creating temporary files (0.22+).
+    /// Read one inline secret as bytes (0.22+).
     ///
-    /// The same declaration surface and missing-value outcomes apply as in
-    /// [`Self::resolve_named_bytes`]. A file-shaped declaration or dependency,
-    /// or a missing value that would trigger a generator, returns an error.
-    /// Existing generated values can still be read. Reads are audited normally.
-    pub fn resolve_named_inline_bytes_read_only(
+    /// Uses the same scope and missing-value outcomes as [`Self::resolve_named_bytes`].
+    /// Returns an error if the secret or any dependency uses `as_path`, or if
+    /// a missing value would require generation. Existing generated values can
+    /// be read. This method skips provider cache updates and temporary file
+    /// creation. Reads are still audited.
+    pub fn resolve_named_bytes_read_only(
         &self,
         name: &str,
     ) -> Result<NamedResolution<SecretBytes>> {

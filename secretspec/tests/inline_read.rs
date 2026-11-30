@@ -23,16 +23,16 @@ fn read_only_inline_resolution_refuses_generation_and_file_dependencies() {
     secrets.set_provider(format!("dotenv://{}", store.display()));
     secrets.set_profile("default");
     assert!(matches!(
-        secrets.resolve_named_inline_bytes_read_only("GENERATED"),
+        secrets.resolve_named_bytes_read_only("GENERATED"),
         Err(SecretSpecError::ProducedValueWriteRefused(_))
     ));
     assert!(!store.exists());
     assert!(matches!(
-        secrets.resolve_named_inline_bytes_read_only("ABSENT"),
+        secrets.resolve_named_bytes_read_only("ABSENT"),
         Ok(NamedResolution::Missing { required: false })
     ));
     assert!(matches!(
-        secrets.resolve_named_inline_bytes_read_only("UNDECLARED"),
+        secrets.resolve_named_bytes_read_only("UNDECLARED"),
         Ok(NamedResolution::Undeclared)
     ));
 
@@ -41,17 +41,15 @@ fn read_only_inline_resolution_refuses_generation_and_file_dependencies() {
     secrets.set_text("FILE", "fixture").unwrap();
     for name in ["FILE", "DERIVED"] {
         assert!(matches!(
-            secrets.resolve_named_inline_bytes_read_only(name),
+            secrets.resolve_named_bytes_read_only(name),
             Err(SecretSpecError::ProviderOperationFailed(_))
         ));
     }
 
     secrets.set_text("GENERATED", "already stored").unwrap();
-    assert!(
-        matches!(secrets.resolve_named_inline_bytes_read_only("GENERATED"),
+    assert!(matches!(secrets.resolve_named_bytes_read_only("GENERATED"),
         Ok(NamedResolution::Resolved(secret))
-            if secret.value.as_ref().unwrap().expose_secret() == b"already stored")
-    );
+            if secret.value.as_ref().unwrap().expose_secret() == b"already stored"));
 }
 
 #[test]
@@ -78,7 +76,7 @@ fn read_only_inline_resolution_preserves_empty_and_stale_caches() {
     std::fs::write(&store, "TOKEN=first\n").unwrap();
     let original = resolver("8h");
     assert!(matches!(
-        original.resolve_named_inline_bytes_read_only("TOKEN"),
+        original.resolve_named_bytes_read_only("TOKEN"),
         Ok(NamedResolution::Resolved(_))
     ));
     assert!(!cache.exists());
@@ -89,7 +87,7 @@ fn read_only_inline_resolution_preserves_empty_and_stale_caches() {
     // without either deleting the stale envelope or replacing its bytes.
     std::fs::write(&store, "TOKEN=second\n").unwrap();
     assert!(
-        matches!(resolver("1h").resolve_named_inline_bytes_read_only("TOKEN"),
+        matches!(resolver("1h").resolve_named_bytes_read_only("TOKEN"),
         Ok(NamedResolution::Resolved(secret)) if secret.value.as_ref().unwrap().expose_secret() == b"second")
     );
     assert_eq!(std::fs::read(&cache).unwrap(), baseline);

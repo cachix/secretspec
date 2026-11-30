@@ -5,13 +5,14 @@ When commiting changes related to Rust, make sure to update /CHANGELOG.md with o
 The documentation site is published from `main`, which may be ahead of the
 latest SecretSpec release. Any unreleased provider, CLI command, configuration
 field, or syntax must be labeled with its target version at each point of use.
-Do not rely on an `Unreleased` changelog entry or a notice on one concept page:
-users often land directly on provider and reference pages.
+Keep sidebar labels free of version badges and version numbers. Readers often
+land directly on provider and reference pages, so place compatibility notices
+where the feature is documented.
 
 For an upcoming provider or feature:
 
 - Add what version the provider was added in (to be released version)
-- Mark entries in provider lists, tables, sidebars, selector examples, landing
+- Mark entries in provider lists, tables, selector examples, landing
   pages, README files, and generated documentation summaries with the minimum
   version, for example `(0.15+)`.
 
@@ -97,10 +98,8 @@ non-empty Rust `credential_names` registration:
    the catalog with Rust registrations, validates environment-source backlinks,
    and requires every credential-aware provider page to use the shared table.
 
-If the provider is unreleased, add its target version (for example `(0.15+)`)
-in every listing above. See
-`docs/src/content/docs/development/adding-providers.md` for the full release
-visibility checklist.
+See the [release visibility checklist](docs/src/content/docs/development/adding-providers.mdx#documentation-and-release-visibility)
+for how to label unreleased providers.
 
 ## Configuration System
 

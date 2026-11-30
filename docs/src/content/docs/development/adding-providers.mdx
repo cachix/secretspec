@@ -326,9 +326,10 @@ an operation that has already started; writes may complete after cancellation.
 
 ## Documentation and Release Visibility
 
-The documentation site is built from `main`, so it can describe code that has
-not reached the latest SecretSpec release yet. A new provider must not appear
-to be available in the currently released binary before it is published.
+The documentation site is built from `main`, so it can describe code ahead of
+the latest SecretSpec release. Keep sidebar labels free of version badges and
+version numbers. Show the target version for an unreleased feature on the page
+or in the section that documents it.
 
 ### Provider page structure
 
@@ -407,7 +408,7 @@ When adding a provider for an upcoming release:
    ```
 
 2. Mark the provider as `(0.16+)` anywhere it appears in a provider list,
-   table, selector example, sidebar, landing page, README, or generated
+   table, selector example, landing page, README, or generated
    documentation description.
 3. If the provider changes authentication or configuration syntax, label the
    new form explicitly with its target version.

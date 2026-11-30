@@ -174,27 +174,22 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "Scopes",
               slug: "concepts/scopes",
-              badge: { text: "0.17+", variant: "note" },
             },
             {
               label: "Secret Generation",
               slug: "concepts/generation",
-              badge: { text: "0.7+", variant: "note" },
             },
             {
               label: "Composed Secrets",
               slug: "concepts/composed-secrets",
-              badge: { text: "0.16+", variant: "note" },
             },
             {
               label: "Secret References",
               slug: "concepts/references",
-              badge: { text: "0.14+", variant: "note" },
             },
             {
               label: "Audit Logging",
               slug: "concepts/audit",
-              badge: { text: "0.12+", variant: "note" },
             },
             {
               label: "Providers",
@@ -207,7 +202,6 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
                 {
                   label: "Provider caching",
                   slug: "concepts/providers/caching",
-                  badge: { text: "0.17+", variant: "note" },
                 },
               ],
             },
@@ -220,68 +214,56 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "KeePass KDBX",
               slug: "providers/kdbx",
-              badge: { text: "0.17+", variant: "note" },
             },
             { label: "Dotenv", slug: "providers/dotenv" },
             {
               label: "Files",
               slug: "providers/file",
-              badge: { text: "0.19+", variant: "note" },
             },
             { label: "Environment Variables", slug: "providers/env" },
             {
               label: "EJSON",
               slug: "providers/ejson",
-              badge: { text: "0.20+", variant: "note" },
             },
             {
               label: "Null",
               slug: "providers/null",
-              badge: { text: "0.19+", variant: "note" },
             },
             {
               label: "systemd Credentials",
               slug: "providers/systemd-credential",
-              badge: { text: "0.17+", variant: "note" },
             },
             {
               label: "Fly.io Secrets",
               slug: "providers/fly",
-              badge: { text: "0.20+", variant: "note" },
             },
             {
               label: "Cloudflare Secrets Store",
               slug: "providers/cloudflare",
-              badge: { text: "0.20+", variant: "note" },
             },
             { label: "Pass", slug: "providers/pass" },
             { label: "Proton Pass", slug: "providers/protonpass" },
             {
               label: "Passbolt",
               slug: "providers/passbolt",
-              badge: { text: "0.19+", variant: "note" },
             },
             { label: "LastPass", slug: "providers/lastpass" },
             {
               label: "Dashlane",
               slug: "providers/dashlane",
-              badge: { text: "0.18+", variant: "note" },
             },
             { label: "1Password", slug: "providers/onepassword" },
             {
               label: "Keeper Secrets Manager",
               slug: "providers/keeper",
-              badge: { text: "0.18+", variant: "note" },
             },
             {
               label: "Doppler",
               slug: "providers/doppler",
-              badge: { text: "0.21+", variant: "note" },
             },
             {
               label: "Gopass",
               slug: "providers/gopass",
-              badge: { text: "0.15+", variant: "note" },
             },
             {
               label: "Google Cloud Secret Manager",
@@ -294,17 +276,14 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "AWS Parameter Store",
               slug: "providers/awsps",
-              badge: { text: "0.18+", variant: "note" },
             },
             {
               label: "Scaleway Secret Manager",
               slug: "providers/scaleway",
-              badge: { text: "0.17+", variant: "note" },
             },
             {
               label: "Tailscale Setec",
               slug: "providers/setec",
-              badge: { text: "0.21+", variant: "note" },
             },
             {
               label: "Vault",
@@ -313,12 +292,10 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "Bitwarden Password Manager",
               slug: "providers/bw",
-              badge: { text: "0.18+", variant: "note" },
             },
             {
               label: "OpenBao",
               slug: "providers/openbao",
-              badge: { text: "0.17+", variant: "note" },
             },
             {
               label: "Bitwarden Secrets Manager",
@@ -327,32 +304,26 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "Azure Key Vault",
               slug: "providers/akv",
-              badge: { text: "0.15+", variant: "note" },
             },
             {
               label: "Azure App Configuration",
               slug: "providers/aac",
-              badge: { text: "0.20+", variant: "note" },
             },
             {
               label: "Infisical",
               slug: "providers/infisical",
-              badge: { text: "0.16+", variant: "note" },
             },
             {
               label: "age",
               slug: "providers/age",
-              badge: { text: "0.17+", variant: "note" },
             },
             {
               label: "SOPS",
               slug: "providers/sops",
-              badge: { text: "0.17+", variant: "note" },
             },
             {
               label: "Kubernetes",
               slug: "providers/kubernetes",
-              badge: { text: "0.20+", variant: "note" },
             },
           ],
         },
@@ -362,17 +333,14 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "Git credentials",
               slug: "integrations/git",
-              badge: { text: "0.20+", variant: "note" },
             },
             {
               label: "Docker credentials",
               slug: "integrations/docker",
-              badge: { text: "0.20+", variant: "note" },
             },
             {
               label: "Claude Code",
               slug: "integrations/claude-code",
-              badge: { text: "0.21+", variant: "note" },
             },
             {
               label: "Adding an Integration",
@@ -391,52 +359,42 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "Python",
               slug: "sdk/python",
-              badge: { text: "0.13+", variant: "note" },
             },
             {
               label: "Go",
               slug: "sdk/go",
-              badge: { text: "0.13+", variant: "note" },
             },
             {
               label: "Ruby",
               slug: "sdk/ruby",
-              badge: { text: "0.13+", variant: "note" },
             },
             {
               label: "Node.js",
               slug: "sdk/nodejs",
-              badge: { text: "0.13+", variant: "note" },
             },
             {
               label: "Haskell",
               slug: "sdk/haskell",
-              badge: { text: "0.13+", variant: "note" },
             },
             {
               label: "PHP",
               slug: "sdk/php",
-              badge: { text: "0.15+", variant: "note" },
             },
             {
               label: "C#",
               slug: "sdk/csharp",
-              badge: { text: "0.16+", variant: "note" },
             },
             {
               label: "Swift",
               slug: "sdk/swift",
-              badge: { text: "0.18+", variant: "note" },
             },
             {
               label: "JVM",
               slug: "sdk/jvm",
-              badge: { text: "0.20+", variant: "note" },
             },
             {
               label: "Elixir",
               slug: "sdk/elixir",
-              badge: { text: "0.22+", variant: "note" },
             },
           ],
         },
@@ -455,11 +413,9 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "Provider credentials",
               slug: "reference/provider-credentials",
-              badge: { text: "0.15+", variant: "note" },
             },
             {
               label: "IPC protocols",
-              badge: { text: "0.21+", variant: "note" },
               items: [
                 {
                   label: "Architecture",
@@ -495,7 +451,6 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
             {
               label: "Implementing IPC",
               slug: "development/ipc-implementation",
-              badge: { text: "0.21+", variant: "note" },
             },
           ],
         },

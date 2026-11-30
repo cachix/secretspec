@@ -1477,8 +1477,13 @@ impl Provider for OnePasswordProvider {
         // a readable value). This prevents creating duplicates when an item exists
         // but has no extractable value field.
         if let Some(item_id) = self.find_item_id(&item_name, &vault)? {
-            // Item exists, update it by ID to avoid "more than one item" ambiguity
-            let field_assignment = format!("value={}", super::require_utf8("onepassword", value)?);
+            // Item exists, update it by ID to avoid "more than one item" ambiguity.
+            // The `[concealed]` type also converts a text `value` field written
+            // by an earlier version, so updating a secret always hides it.
+            let field_assignment = format!(
+                "value[concealed]={}",
+                super::require_utf8("onepassword", value)?
+            );
             let args = vec![
                 "item",
                 "edit",
@@ -2093,6 +2098,43 @@ mod tests {
                     {"label": "value", "type": "CONCEALED", "value": "test secret"},
                 ])
             );
+            Ok(String::new())
+        }));
+
+        provider
+            .set(
+                Address::Convention {
+                    project: "proj",
+                    profile: "prod",
+                    key: "API_KEY",
+                },
+                &SecretBytes::from_utf8("test secret"),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn set_conceals_the_value_field_when_updating_items() {
+        let mut provider = OnePasswordProvider::new(config("onepassword://Personal"));
+        provider.command_override = Some(std::sync::Arc::new(|command, stdin| {
+            let args = command_args(command);
+            if args == ["item", "list", "--vault", "Personal", "--format", "json"] {
+                return Ok(
+                    r#"[{"id":"item-1","title":"secretspec/proj/prod/API_KEY"}]"#.to_string(),
+                );
+            }
+            assert_eq!(
+                args,
+                [
+                    "item",
+                    "edit",
+                    "item-1",
+                    "--vault",
+                    "Personal",
+                    "value[concealed]=test secret"
+                ]
+            );
+            assert!(stdin.is_none());
             Ok(String::new())
         }));
 

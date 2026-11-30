@@ -196,6 +196,18 @@ jobs:
           cargo check --package secretspec --no-default-features --features "$feature"
           echo "::endgroup::"
         done
+    - name: Check KeePass with AES 0.8 in a downstream lockfile
+      shell: bash
+      run: |
+        set -euo pipefail
+        consumer="$(mktemp -d)"
+        trap 'rm -rf "$consumer"' EXIT
+        cargo init --quiet --lib --vcs none --name secretspec-kdbx-consumer "$consumer"
+        manifest="$consumer/Cargo.toml"
+        cargo add --manifest-path "$manifest" 'aes@=0.8.4'
+        cargo add --manifest-path "$manifest" --path "$GITHUB_WORKSPACE/secretspec" \
+          --no-default-features --features kdbx
+        CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo check --locked --manifest-path "$manifest"
 
   package:
     needs: changes

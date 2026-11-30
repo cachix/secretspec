@@ -43,7 +43,7 @@ proptest = "1"
 tempfile = "3.20"
 same-file = "1.0"
 http = "1.0"
-url = "2.5.4"
+url = "2.5.9"
 percent-encoding = "2.3"
 wait-timeout = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
@@ -61,13 +61,14 @@ base64 = "0.22"
 google-cloud-secretmanager-v1 = "1.2"
 google-cloud-gax = "1.8"
 aws-config = "1"
-aws-sdk-secretsmanager = "1"
-aws-sdk-ssm = "1"
+# The service SDKs' rustls feature also enables the legacy connector.
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-ssm = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 azure_core = "1.0.0"
 azure_identity = "1.0.0"
-azure_security_keyvault_secrets = "1.0.0"
+azure_security_keyvault_secrets = "1.0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
-tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread"] }
 secretspec-derive = { version = "0.21.1", path = "./secretspec-derive" }
 secretspec = { version = "0.21.1", path = "./secretspec" }
 secretspec-core = { package = "secretspec", version = "0.21.1", path = "./secretspec" }
@@ -89,7 +90,7 @@ sha2 = { version = "0.10", features = ["oid"] }
 detect-coding-agent = "0.1"
 age = { version = "0.12", features = ["armor", "plugin", "ssh"] }
 ssh-key = { version = "0.6.7", features = ["crypto"] }
-kube = { version = "4.2", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs", "jsonpatch"] }
+kube = { version = "4.2.1", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs", "jsonpatch"] }
 k8s-openapi = { version = "0.28", features = ["v1_36"] }
 json-patch = "4.2.0"
 async-trait = "0.1"

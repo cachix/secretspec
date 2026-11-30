@@ -153,3 +153,4 @@ secretspec-ipc = { workspace = true, features = ["blocking"] }
 # Validates serialized resolution reports against the committed JSON Schema.
 jsonschema = { version = "0.48.5", default-features = false }
 proptest.workspace = true
+syn = { workspace = true, features = ["full"] }

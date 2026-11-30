@@ -116,6 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Rust provider wrappers preserve the underlying provider's diagnostic from
+  `Provider::deletion_unsupported()`. (#554)
+
 - The KeePass provider compiles in Rust projects that already depend on
   AES 0.8. (#567)
 

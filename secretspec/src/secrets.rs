@@ -1401,6 +1401,9 @@ enum Materialize {
     /// Full pass: mint-and-store a missing generatable secret and write each
     /// `as_path` secret to the selected file storage. Backs `validate()`/`resolve()`/`check`.
     Values,
+    /// A byte-returning read that cannot materialize files, generate secrets
+    /// or mutate caches. Only the requested name and its dependencies are planned.
+    ReadOnlyInline,
     /// Full pass for `run`: the same materialization as `Values`, plus secure
     /// controlling-terminal input for declarations with `prompt = true`.
     Run,
@@ -1416,6 +1419,10 @@ enum Materialize {
 impl Materialize {
     fn values(self) -> bool {
         self != Self::None
+    }
+
+    fn refreshes_cache(self) -> bool {
+        matches!(self, Self::Values | Self::Run)
     }
 
     fn prompts(self) -> bool {
@@ -1573,6 +1580,13 @@ impl<'secrets, 'plan, 'filter, 'addresses>
             }));
         }
 
+        if self.materialize == Materialize::ReadOnlyInline
+            && self.plan.secrets.iter().any(PlannedSecret::as_path)
+        {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "cannot return a file-backed secret from an inline read".into(),
+            ));
+        }
         self.read_cached_values();
         self.fetch_primary_values()?;
         self.fetch_fallback_values();
@@ -1582,10 +1596,11 @@ impl<'secrets, 'plan, 'filter, 'addresses>
     }
 
     fn read_cached_values(&mut self) {
-        for (name, (value, uri, refresh)) in self
-            .manager
-            .read_cached_group(self.plan, &self.plan.profile)
-        {
+        for (name, (value, uri, refresh)) in self.manager.read_cached_group(
+            self.plan,
+            &self.plan.profile,
+            self.materialize != Materialize::ReadOnlyInline,
+        ) {
             if let Some(refresh) = refresh {
                 self.refreshes.insert(name.clone(), refresh);
             }
@@ -1771,7 +1786,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                     {
                         addresses.insert(name.clone(), native.clone());
                     }
-                    if !was_cached && materialize.values() {
+                    if !was_cached && materialize.refreshes_cache() {
                         manager.write_cached_secret(planned, route, profile, &value);
                     }
                     if materialize.values() {
@@ -1835,8 +1850,10 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                             self.revisions.insert(name.clone(), revision);
                         }
                         source_provider = fallback_uri;
-                        if materialize.values() {
+                        if materialize.refreshes_cache() {
                             manager.write_cached_secret(planned, route, profile, &value);
+                        }
+                        if materialize.values() {
                             self.insert_stored(planned, diagnostic_name, value.value)?;
                         }
                         status = ResolutionStatus::Resolved;
@@ -1867,6 +1884,11 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                                 }
                             }
                             MissingPolicy::Generate => {
+                                if materialize == Materialize::ReadOnlyInline {
+                                    return Err(SecretSpecError::ProducedValueWriteRefused(
+                                        name.clone(),
+                                    ));
+                                }
                                 if materialize.values() {
                                     generated = true;
                                     let generated_value = manager
@@ -5063,6 +5085,7 @@ impl Secrets {
         &self,
         plan: &ResolutionPlan,
         profile: &str,
+        evict_stale: bool,
     ) -> HashMap<String, (ProviderValue, String, Option<u64>)> {
         // Grouped by cache spec (not URI) so an alias's `credentials` stays
         // reachable at build time, and sorted so warnings come out in a stable
@@ -5120,10 +5143,10 @@ impl Secrets {
                             (value, uri.clone(), refresh_at_unix_ms),
                         );
                     }
-                    CachedEntry::Stale => {
+                    CachedEntry::Stale if evict_stale => {
                         self.evict_cache_entry(provider.as_ref(), &planned.name, profile)
                     }
-                    CachedEntry::Foreign => {}
+                    CachedEntry::Stale | CachedEntry::Foreign => {}
                 }
             }
         }
@@ -7306,6 +7329,26 @@ impl Secrets {
     /// as [`Self::resolve_named`], without requiring inline UTF-8.
     pub fn resolve_named_bytes(&self, name: &str) -> Result<NamedResolution<SecretBytes>> {
         self.resolve_named_within(name, Surface::Scoped, |_, value| Ok(value))
+    }
+
+    /// Read one inline secret as bytes (0.22+).
+    ///
+    /// Uses the same scope and missing-value outcomes as [`Self::resolve_named_bytes`].
+    /// Returns an error if the secret or any dependency uses `as_path`, or if
+    /// a missing value would require generation. Existing generated values can
+    /// be read. This method skips provider cache updates and temporary file
+    /// creation. Reads are still audited.
+    pub fn resolve_named_bytes_read_only(
+        &self,
+        name: &str,
+    ) -> Result<NamedResolution<SecretBytes>> {
+        self.resolve_named_owned_within(
+            name,
+            Surface::Scoped,
+            Materialize::ReadOnlyInline,
+            |_, value| Ok(value),
+        )?
+        .into_embedded(self.detached_file_owner)
     }
 
     /// Named resolution retaining every materialized file owner, as the

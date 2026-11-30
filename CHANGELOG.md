@@ -116,6 +116,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The KeePass provider compiles in Rust projects that already depend on
+  AES 0.8. (#567)
+
 - Commands now finish and forward termination signals in restricted Unix
   sandboxes that block socket wake-ups.
 

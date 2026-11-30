@@ -6419,6 +6419,7 @@ dependencies = [
  "signal-hook",
  "smallvec",
  "ssh-key",
+ "syn 2.0.117",
  "tempfile",
  "thiserror 2.0.18",
  "time",

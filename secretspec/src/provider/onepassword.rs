@@ -77,7 +77,7 @@ struct OnePasswordItemTemplate {
 struct OnePasswordFieldTemplate {
     /// Human-readable label for the field (e.g., "project", "key", "value").
     label: String,
-    /// The type of field. Always "STRING" for secretspec fields.
+    /// The field type, "STRING" for metadata or "CONCEALED" for the secret.
     #[serde(rename = "type")]
     field_type: String,
     /// The actual value to store in the field.
@@ -1164,7 +1164,7 @@ impl OnePasswordProvider {
                 },
                 OnePasswordFieldTemplate {
                     label: "value".to_string(),
-                    field_type: "STRING".to_string(),
+                    field_type: "CONCEALED".to_string(),
                     value: super::require_utf8("onepassword", value)?.to_string(),
                 },
             ],
@@ -2071,6 +2071,41 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn set_conceals_the_value_field_on_new_items() {
+        let mut provider = OnePasswordProvider::new(config("onepassword://Personal"));
+        provider.command_override = Some(std::sync::Arc::new(|command, stdin| {
+            let args = command_args(command);
+            if args == ["item", "list", "--vault", "Personal", "--format", "json"] {
+                return Ok("[]".to_string());
+            }
+            assert_eq!(args, ["item", "create", "--vault", "Personal", "-"]);
+            let template: serde_json::Value = serde_json::from_str(stdin.unwrap()).unwrap();
+            assert_eq!(template["title"], "secretspec/proj/prod/API_KEY");
+            assert_eq!(template["category"], "SECURE_NOTE");
+            assert_eq!(
+                template["fields"],
+                serde_json::json!([
+                    {"label": "project", "type": "STRING", "value": "proj"},
+                    {"label": "key", "type": "STRING", "value": "API_KEY"},
+                    {"label": "value", "type": "CONCEALED", "value": "test secret"},
+                ])
+            );
+            Ok(String::new())
+        }));
+
+        provider
+            .set(
+                Address::Convention {
+                    project: "proj",
+                    profile: "prod",
+                    key: "API_KEY",
+                },
+                &SecretBytes::from_utf8("test secret"),
+            )
+            .unwrap();
     }
 
     fn framed_output(template: &InjectTemplate, values: &[&str]) -> String {
@@ -3257,7 +3292,7 @@ mod tests {
                     "id": format!("item-{index}"),
                     "fields": [{
                         "id": "value",
-                        "type": "STRING",
+                        "type": if index % 2 == 0 { "STRING" } else { "CONCEALED" },
                         "label": "value",
                         "value": format!("value-{index}"),
                     }],

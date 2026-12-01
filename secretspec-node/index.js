@@ -62,14 +62,17 @@ function loadNative() {
     const key = platformKey();
     const pkg = PLATFORM_PACKAGES[key];
     if (!pkg) {
-      throw new Error(`secretspec: unsupported platform ${key}`);
+      throw new Error(
+        `secretspec: unsupported platform ${key}. Local error: ${localErr?.message ?? localErr}`,
+      );
     }
     try {
       return require(pkg);
     } catch (pkgErr) {
       throw new Error(
         `failed to load the secretspec native addon for ${key} (tried ./secretspec.node ` +
-          `and the '${pkg}' package). Underlying error: ${pkgErr.message}`,
+          `and the '${pkg}' package). Local error: ${localErr?.message ?? localErr}. ` +
+          `Package error: ${pkgErr?.message ?? pkgErr}`,
       );
     }
   }

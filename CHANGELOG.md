@@ -121,6 +121,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Node SDK reports both the local native addon error and the platform
+  package error when neither can be loaded.
+
 - Rust provider wrappers preserve the underlying provider's diagnostic from
   `Provider::deletion_unsupported()`. (#554)
 

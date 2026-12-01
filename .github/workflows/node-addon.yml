@@ -53,6 +53,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # Ordinary PRs exercise the same tests and portability checks with a faster
+  # dev build. Pre-release, tag, and manual runs still build release addons.
+  SECRETSPEC_NODE_PROFILE: ${{ github.event_name == 'pull_request' && !inputs.pre_release && 'debug' || 'release' }}
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
 jobs:
   addon:
     name: ${{ matrix.target }}
@@ -104,9 +111,7 @@ jobs:
 
       - name: Build the addon and run the SDK tests
         shell: bash
-        run: |
-          bash secretspec-node/scripts/build-addon.sh
-          ( cd secretspec-node && node --test )
+        run: bash secretspec-node/scripts/build-and-test.sh
 
       - name: Verify addon portability (glibc <= 2.28, no libdbus)
         if: matrix.container
@@ -168,6 +173,9 @@ jobs:
           docker run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace" \
             --workdir /workspace \
+            --env SECRETSPEC_NODE_PROFILE \
+            --env CARGO_PROFILE_DEV_DEBUG \
+            --env CARGO_INCREMENTAL \
             --env CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=gcc \
             --env CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=gcc \
             "${{ matrix.image }}" \
@@ -179,8 +187,7 @@ jobs:
               export PATH="$HOME/.cargo/bin:$PATH"
               rustup toolchain install
               ( cd secretspec-node && npm ci )
-              bash secretspec-node/scripts/build-addon.sh
-              ( cd secretspec-node && node --test )
+              bash secretspec-node/scripts/build-and-test.sh
             '
 
       - name: Verify addon portability (musl libc, no libdbus)

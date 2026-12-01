@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Rust SDK's `resolve_named_bytes_read_only` (0.22+)
   resolves inline bytes without generating missing secrets, materializing
-  files or changing provider cache entries.
+  files or changing provider cache entries. If a provider cache is empty or
+  stale, it reads from the source without creating or replacing the entry.
 
 - Rust embedders can use `RedactionStream::end_region()` (0.22+) to reuse a
   redaction stream across text regions identified by their own parser.

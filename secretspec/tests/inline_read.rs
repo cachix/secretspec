@@ -57,17 +57,19 @@ fn read_only_inline_resolution_preserves_empty_and_stale_caches() {
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path().join("store.env");
     let cache = dir.path().join("cache.env");
+    let store_uri = toml::Value::String(format!("dotenv://{}", store.display()));
+    let cache_uri = toml::Value::String(format!("dotenv://{}", cache.display()));
     let resolver = |max_age| {
         let spec = Spec::from_toml(&format!(r#"
             [project]
             name = "cache-read"
             revision = "1.0"
             [providers]
-            cache = "dotenv://{}"
-            source = {{ uri = "dotenv://{}", cache = {{ provider = "cache", max_age = "{max_age}" }} }}
+            cache = {cache_uri}
+            source = {{ uri = {store_uri}, cache = {{ provider = "cache", max_age = "{max_age}" }} }}
             [profiles.default]
             TOKEN = {{ description = "cached", providers = ["source"] }}
-        "#, cache.display(), store.display())).unwrap();
+        "#)).unwrap();
         Secrets::from_spec(spec)
             .unwrap()
             .with_reason("test cache read".to_owned())

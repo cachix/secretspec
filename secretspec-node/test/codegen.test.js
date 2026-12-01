@@ -31,6 +31,8 @@ function ensureAddon() {
 }
 
 function secretspecBin() {
+  if (process.env.SECRETSPEC_BIN) return process.env.SECRETSPEC_BIN;
+
   execFileSync('cargo', ['build', '-p', 'secretspec'], { cwd: REPO, stdio: 'inherit' });
   const meta = JSON.parse(
     execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { cwd: REPO }),

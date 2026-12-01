@@ -140,9 +140,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name or `/` in an item title) are now read through `op item get` instead of
   failing. Other references keep using `op read` and `op inject`.
 
-- 1Password Secure Notes created by `secretspec set` and `secretspec import`
-  now conceal the `value` field in the 1Password app. Existing text fields
-  stay readable.
+- 1Password Secure Notes written by `secretspec set` and `secretspec import`
+  now conceal the `value` field in the 1Password app. Updating a secret also
+  conceals a text `value` field stored by an earlier version.
 
 - Undeclared secrets in `set`, `delete`, and `cache clear NAME` now report the
   profile and available secrets without a duplicated "Secret ... not found"

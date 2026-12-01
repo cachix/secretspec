@@ -441,6 +441,10 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
           label: "Development",
           items: [
             {
+              label: "Design Principles",
+              slug: "development/design-principles",
+            },
+            {
               label: "Adding a Provider",
               slug: "development/adding-providers",
             },

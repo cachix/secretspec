@@ -842,29 +842,24 @@ mod tests {
         assert_eq!(seqs, vec![0, 1, 2]);
     }
 
-    /// A log file that cannot be opened (here: an unwritable parent directory)
-    /// must make `JsonlSink::new` fail, so `from_config` warns and disables
-    /// auditing — rather than returning a sink whose writes silently no-op.
-    #[cfg(unix)]
+    /// A log file that cannot be opened (here: the path already exists as a
+    /// directory) must make `JsonlSink::new` fail, so `from_config` warns and
+    /// disables auditing — rather than returning a sink whose writes silently
+    /// no-op. Using a directory at the log path is root-proof: an unwritable
+    /// parent directory is bypassed by root (`CAP_DAC_OVERRIDE`), which causes
+    /// the test to fail in CI containers that run as root.
     #[test]
     fn jsonlsink_errors_when_log_file_cannot_be_opened() {
-        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("audit.log");
+        // The "log file" is a directory, so opening it for append fails for
+        // every user, root included (EISDIR on Unix, access denied on Windows).
+        std::fs::create_dir(&log_path).unwrap();
 
-        let base = std::env::temp_dir().join(format!("ss_audit_ro_{}", std::process::id()));
-        let ro_dir = base.join("ro");
-        std::fs::create_dir_all(&ro_dir).unwrap();
-        // Read+execute only: creating the log file inside must fail.
-        std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
-
-        let result = JsonlSink::new(ro_dir.join("audit.log"), 1_048_576);
-        let is_err = result.is_err();
-
-        // Restore permissions so cleanup can remove the directory.
-        std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let _ = std::fs::remove_dir_all(&base);
+        let result = JsonlSink::new(log_path, 1_048_576);
 
         assert!(
-            is_err,
+            result.is_err(),
             "JsonlSink::new must fail when the log file cannot be opened"
         );
     }

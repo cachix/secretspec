@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Vault and OpenBao (0.22+) read KV fields that hold a JSON object, array,
+  number, or boolean as JSON text instead of reporting the secret as missing.
+  Use `extract` to select a nested value.
+
 - The Rust SDK's `resolve_named_bytes_read_only` (0.22+)
   resolves inline bytes without generating missing secrets, materializing
   files or changing provider cache entries. If a provider cache is empty or

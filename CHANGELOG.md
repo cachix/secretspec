@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Infisical provider supports JWT and OIDC machine-identity authentication
+  (0.22+), for workloads that already hold a JWT such as a Kubernetes
+  ServiceAccount token. Set `?auth=jwt` or `?auth=oidc` with `?identity_id=`,
+  and source the token from the `jwt` credential, `INFISICAL_JWT`, a
+  `?jwt_file=` path, `INFISICAL_JWT_FILE`, or the default Kubernetes
+  ServiceAccount token path.
+
 - The Rust SDK's `resolve_named_bytes_read_only` (0.22+)
   resolves inline bytes without generating missing secrets, materializing
   files or changing provider cache entries. If a provider cache is empty or

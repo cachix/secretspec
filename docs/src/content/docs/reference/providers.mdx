@@ -715,7 +715,7 @@ selects the null label
 
 Available since SecretSpec 0.16.
 
-**URI**: `infisical://[HOST]/PROJECT_ID[?env=SLUG][&path=/PREFIX][&tls=false]` - Stores secrets in Infisical
+**URI**: `infisical://[HOST]/PROJECT_ID[?env=SLUG][&path=/PREFIX][&auth=METHOD (0.22+)][&identity_id=ID (0.22+)][&jwt_file=PATH (0.22+)][&tls=false]` - Stores secrets in Infisical
 
 ```text
 infisical://app.infisical.com/7e2f1a4c-...            # Infisical Cloud (US)
@@ -728,9 +728,9 @@ The project is Infisical's project **UUID** (Project Settings → Project ID); i
 accept the project slug. Without a host, the provider reads `INFISICAL_DOMAIN`, then Infisical's
 legacy `INFISICAL_API_URL`, then defaults to Infisical Cloud.
 
-**Features**: Read/write, cloud sync, profiles, machine-identity (Universal Auth) or token auth, secret references, version-pinned refs
+**Features**: Read/write, cloud sync, profiles, machine-identity (Universal Auth, JWT/OIDC 0.22+) or token auth, secret references, version-pinned refs
 **Prerequisites**: An Infisical project, a machine identity with access to it, build with `--features infisical`
-**Authentication**: `INFISICAL_CLIENT_ID` + `INFISICAL_CLIENT_SECRET` (Universal Auth), or a ready-made `INFISICAL_TOKEN`. Service tokens are not supported; Infisical deprecated them in favour of machine identities.
+**Authentication**: `INFISICAL_CLIENT_ID` + `INFISICAL_CLIENT_SECRET` (Universal Auth), JWT or OIDC machine identity (0.22+) selected with `?auth=jwt` or `?auth=oidc` plus `?identity_id=`, the JWT coming from the `jwt` credential, `INFISICAL_JWT`, `?jwt_file=`, `INFISICAL_JWT_FILE`, or the pod's default Kubernetes ServiceAccount token, which is sent to the configured host, or a ready-made `INFISICAL_TOKEN`. Service tokens are not supported; Infisical deprecated them in favour of machine identities.
 **Storage**: Secret `{key}` in folder `/secretspec/{project}/{profile}`, in the environment named by the profile (or by `?env=`). Keys are stored verbatim.
 
 By default the SecretSpec profile names the Infisical environment, so a `production` profile reads

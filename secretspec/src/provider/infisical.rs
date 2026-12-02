@@ -12,6 +12,18 @@
 //! CI usually has to hand. Credentials come from the provider alias or from
 //! `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET` / `INFISICAL_TOKEN`.
 //!
+//! A machine identity configured for JWT or OIDC auth exchanges a JWT for the
+//! same access token instead. That is the path for a workload that already
+//! holds one -- a Kubernetes ServiceAccount token, a CI OIDC token, or a token
+//! from an identity provider -- and it needs no long-lived client secret. Set
+//! `?auth=jwt` (static keys or a JWKS in Infisical) or `?auth=oidc` (OIDC
+//! discovery in Infisical) and name the machine identity with `?identity_id=`.
+//! The JWT is read, in order, from the `jwt` provider credential or
+//! `INFISICAL_JWT`, from `?jwt_file=` or `INFISICAL_JWT_FILE`, or from the
+//! Kubernetes ServiceAccount token at its default path. `auth=jwt` and
+//! `auth=oidc` differ only in which Infisical login endpoint receives the JWT;
+//! both rely on the identity's own validation settings.
+//!
 //! Service tokens are not supported: Infisical deprecated them in favour of
 //! machine identities.
 //!
@@ -93,16 +105,59 @@ const DEFAULT_HOST: &str = "app.infisical.com";
 
 const CLIENT_ID: &str = "client_id";
 const CLIENT_SECRET: &str = "client_secret";
+const JWT: &str = "jwt";
 const TOKEN: &str = "token";
 const INFISICAL_CLIENT_ID_ENV: &str = "INFISICAL_CLIENT_ID";
 const INFISICAL_CLIENT_SECRET_ENV: &str = "INFISICAL_CLIENT_SECRET";
+const INFISICAL_JWT_ENV: &str = "INFISICAL_JWT";
+const INFISICAL_JWT_FILE_ENV: &str = "INFISICAL_JWT_FILE";
+const INFISICAL_IDENTITY_ID_ENV: &str = "INFISICAL_IDENTITY_ID";
 const INFISICAL_TOKEN_ENV: &str = "INFISICAL_TOKEN";
+/// The projected ServiceAccount token every pod gets unless it opts out. Used
+/// only as a last resort when JWT auth was selected and no other source is
+/// configured, so an in-cluster workload needs no path of its own.
+const KUBERNETES_SERVICE_ACCOUNT_TOKEN: &str =
+    "/var/run/secrets/kubernetes.io/serviceaccount/token";
 /// The environment variables naming the instance, in the Infisical CLI's own
 /// precedence order: `INFISICAL_DOMAIN` first, then the legacy
 /// `INFISICAL_API_URL` it superseded but still honours (`util.GetEnvDomain`).
 /// Reading only the current name would silently send an existing EU or
 /// self-hosted setup, configured with the legacy one, to US Cloud.
 const INFISICAL_DOMAIN_ENVS: [&str; 2] = ["INFISICAL_DOMAIN", "INFISICAL_API_URL"];
+
+/// How the provider obtains an access token from a machine identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum InfisicalAuth {
+    /// Exchange a machine identity's client ID and secret (the default).
+    #[default]
+    UniversalAuth,
+    /// Exchange a JWT that the identity validates with static keys or a JWKS.
+    Jwt,
+    /// Exchange a JWT that the identity validates through OIDC discovery.
+    Oidc,
+}
+
+impl InfisicalAuth {
+    /// The login endpoint beneath `/api/v1/auth`, or `None` for Universal Auth,
+    /// which has its own path.
+    fn login_path(self) -> Option<&'static str> {
+        match self {
+            Self::UniversalAuth => None,
+            Self::Jwt => Some("jwt-auth"),
+            Self::Oidc => Some("oidc-auth"),
+        }
+    }
+
+    /// The spelling used in the URI and in diagnostics.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::UniversalAuth => "universal-auth",
+            Self::Jwt => "jwt",
+            Self::Oidc => "oidc",
+        }
+    }
+}
 
 /// Configuration for the Infisical provider.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,6 +170,15 @@ pub struct InfisicalConfig {
     pub environment: Option<String>,
     /// Folder prefix holding SecretSpec's secrets.
     pub path: String,
+    /// How the machine identity authenticates.
+    #[serde(default)]
+    pub auth: InfisicalAuth,
+    /// The machine identity ID, required by JWT and OIDC auth.
+    #[serde(default)]
+    pub identity_id: Option<String>,
+    /// A file holding the JWT, for JWT and OIDC auth.
+    #[serde(default)]
+    pub jwt_file: Option<String>,
 }
 
 impl Default for InfisicalConfig {
@@ -124,6 +188,9 @@ impl Default for InfisicalConfig {
             project_id: String::new(),
             environment: None,
             path: DEFAULT_PATH.to_string(),
+            auth: InfisicalAuth::UniversalAuth,
+            identity_id: None,
+            jwt_file: None,
         }
     }
 }
@@ -240,6 +307,26 @@ impl TryFrom<&ProviderUrl> for InfisicalConfig {
 
         let environment = url.query_value("env").filter(|s| !s.is_empty());
 
+        let auth = match url.query_value("auth").as_deref() {
+            None | Some("universal-auth") => InfisicalAuth::UniversalAuth,
+            Some("jwt" | "jwt-auth") => InfisicalAuth::Jwt,
+            Some("oidc" | "oidc-auth") => InfisicalAuth::Oidc,
+            Some(other) => {
+                return Err(SecretSpecError::ProviderOperationFailed(format!(
+                    "Unknown Infisical auth '{other}'. Expected 'universal-auth', 'jwt', or 'oidc'."
+                )));
+            }
+        };
+        let identity_id = url.query_value("identity_id");
+        let jwt_file = url.query_value("jwt_file");
+        if auth == InfisicalAuth::UniversalAuth && (identity_id.is_some() || jwt_file.is_some()) {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "Infisical `identity_id` and `jwt_file` only apply to JWT or OIDC auth. Add \
+                 `auth=jwt` or `auth=oidc` to the URI."
+                    .to_string(),
+            ));
+        }
+
         let path = match url.query_value("path").filter(|s| !s.is_empty()) {
             Some(p) => {
                 let trimmed = p.trim_end_matches('/');
@@ -257,6 +344,9 @@ impl TryFrom<&ProviderUrl> for InfisicalConfig {
             project_id,
             environment,
             path,
+            auth,
+            identity_id,
+            jwt_file,
         })
     }
 }
@@ -387,6 +477,18 @@ impl InfisicalProvider {
         if let Some(path) = path.filter(|path| *path != DEFAULT_PATH) {
             query.push(format!("path={}", ProviderUrl::encode_query(path)));
         }
+        if self.config.auth != InfisicalAuth::UniversalAuth {
+            query.push(format!("auth={}", self.config.auth.as_str()));
+        }
+        if let Some(identity_id) = &self.config.identity_id {
+            query.push(format!(
+                "identity_id={}",
+                ProviderUrl::encode_query(identity_id)
+            ));
+        }
+        if let Some(jwt_file) = &self.config.jwt_file {
+            query.push(format!("jwt_file={}", ProviderUrl::encode_query(jwt_file)));
+        }
         if plain_http {
             query.push("tls=false".to_string());
         }
@@ -482,8 +584,17 @@ impl InfisicalProvider {
             .await
     }
 
-    /// Exchanges the machine identity's credentials for an access token.
+    /// Exchanges the configured machine identity credentials or JWT for an
+    /// access token.
     async fn login(&self) -> Result<SecretBytes> {
+        match self.config.auth {
+            InfisicalAuth::UniversalAuth => self.login_universal_auth().await,
+            InfisicalAuth::Jwt | InfisicalAuth::Oidc => self.login_with_jwt().await,
+        }
+    }
+
+    /// Exchanges a machine identity's client ID and secret for an access token.
+    async fn login_universal_auth(&self) -> Result<SecretBytes> {
         let client_id = credential_or_env(&self.credentials, CLIENT_ID, INFISICAL_CLIENT_ID_ENV);
         let client_secret = credential_or_env(
             &self.credentials,
@@ -500,7 +611,8 @@ impl InfisicalProvider {
                     "No Infisical credentials found. Configure the {CLIENT_ID} and \
                      {CLIENT_SECRET} provider credentials (or a ready-made {TOKEN}), or set \
                      {INFISICAL_CLIENT_ID_ENV} and {INFISICAL_CLIENT_SECRET_ENV} (or \
-                     {INFISICAL_TOKEN_ENV})."
+                     {INFISICAL_TOKEN_ENV}). For a workload that already holds a JWT, set \
+                     `auth=jwt` or `auth=oidc` and `identity_id=` in the provider URI instead."
                 )));
             }
             (Some(_), None) => {
@@ -522,13 +634,38 @@ impl InfisicalProvider {
             "clientId": client_id.try_as_utf8()?,
             "clientSecret": client_secret.try_as_utf8()?,
         });
+        self.post_login(&url, body).await
+    }
 
+    /// Exchanges a JWT for an access token at the endpoint the selected auth
+    /// method uses. The identity's own configuration decides how Infisical
+    /// validates the JWT: static keys or a JWKS for `jwt-auth`, OIDC discovery
+    /// for `oidc-auth`.
+    async fn login_with_jwt(&self) -> Result<SecretBytes> {
+        let identity_id = self.identity_id()?;
+        let jwt = self.resolve_jwt()?;
+        let path = self
+            .config
+            .auth
+            .login_path()
+            .expect("JWT auth selects a login path");
+        let url = format!("{}/api/v1/auth/{path}/login", self.config.endpoint);
+        let body = serde_json::json!({
+            "identityId": identity_id,
+            "jwt": jwt.try_as_utf8()?,
+        });
+        self.post_login(&url, body).await
+    }
+
+    /// Posts a login body and returns the access token it carries. Kept in one
+    /// place so every auth method parses the same response shape.
+    async fn post_login(&self, url: &str, body: serde_json::Value) -> Result<SecretBytes> {
         // Keep the authentication connection out of the pool used for secret reads.
         let auth_client = super::http::default_client();
         let response = super::http::send(
             self.retry_policy,
             "Infisical",
-            auth_client.post(&url).json(&body),
+            auth_client.post(url).json(&body),
             false,
         )
         .await
@@ -564,6 +701,80 @@ impl InfisicalProvider {
         })?;
 
         Ok(SecretBytes::from_utf8(token.to_string()))
+    }
+
+    /// The machine identity ID a JWT or OIDC identity logs in as.
+    ///
+    /// The ID is an identifier, not a credential, so it may live in the URI or
+    /// the environment without becoming a provider credential.
+    fn identity_id(&self) -> Result<String> {
+        self.config
+            .identity_id
+            .clone()
+            .or_else(|| {
+                std::env::var(INFISICAL_IDENTITY_ID_ENV)
+                    .ok()
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+            })
+            .ok_or_else(|| {
+                SecretSpecError::ProviderOperationFailed(format!(
+                    "No Infisical machine identity ID for {} auth. Set `identity_id=` in the \
+                     provider URI or {INFISICAL_IDENTITY_ID_ENV}.",
+                    self.config.auth.as_str()
+                ))
+            })
+    }
+
+    /// The JWT to exchange, from the most explicit source available.
+    ///
+    /// A credential or `INFISICAL_JWT` wins, then an explicit file, then the
+    /// Kubernetes ServiceAccount token every pod already has. The default is a
+    /// last resort: a laptop has no such file, and an in-cluster workload may
+    /// project a token with a narrower audience somewhere else.
+    fn resolve_jwt(&self) -> Result<SecretBytes> {
+        if let Some(jwt) = credential_or_env(&self.credentials, JWT, INFISICAL_JWT_ENV) {
+            let jwt = jwt.try_as_utf8()?.trim().to_string();
+            if jwt.is_empty() {
+                return Err(SecretSpecError::ProviderOperationFailed(
+                    "The Infisical JWT credential is empty.".to_string(),
+                ));
+            }
+            return Ok(SecretBytes::from_utf8(jwt));
+        }
+
+        let from_env = std::env::var(INFISICAL_JWT_FILE_ENV)
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let path = self.config.jwt_file.clone().or(from_env).or_else(|| {
+            std::path::Path::new(KUBERNETES_SERVICE_ACCOUNT_TOKEN)
+                .is_file()
+                .then(|| KUBERNETES_SERVICE_ACCOUNT_TOKEN.to_string())
+        });
+
+        let Some(path) = path else {
+            return Err(SecretSpecError::ProviderOperationFailed(format!(
+                "No JWT available for Infisical {} auth. Configure the {JWT} provider \
+                 credential or {INFISICAL_JWT_ENV}, set `jwt_file=` or {INFISICAL_JWT_FILE_ENV}, \
+                 or run in a pod with a Kubernetes ServiceAccount token at \
+                 {KUBERNETES_SERVICE_ACCOUNT_TOKEN}.",
+                self.config.auth.as_str()
+            )));
+        };
+
+        let jwt = std::fs::read_to_string(&path).map_err(|error| {
+            SecretSpecError::ProviderOperationFailed(format!(
+                "Failed to read the Infisical JWT from '{path}': {error}"
+            ))
+        })?;
+        let jwt = jwt.trim();
+        if jwt.is_empty() {
+            return Err(SecretSpecError::ProviderOperationFailed(format!(
+                "The Infisical JWT file '{path}' is empty."
+            )));
+        }
+        Ok(SecretBytes::from_utf8(jwt.to_string()))
     }
 
     /// Infisical's error envelope carries a human-readable `message`; the
@@ -1021,8 +1232,10 @@ impl InfisicalProvider {
         let message = Self::error_message(body);
         match status {
             StatusCode::UNAUTHORIZED => SecretSpecError::ProviderOperationFailed(format!(
-                "Infisical authentication failed (401) while {action}: {message}. \
-                 Check the machine identity's {CLIENT_ID}/{CLIENT_SECRET}."
+                "Infisical authentication failed (401) while {action}: {message}. Check the \
+                 machine identity's credentials for the configured auth method: universal-auth \
+                 uses {CLIENT_ID}/{CLIENT_SECRET}; jwt and oidc use the identity ID and the JWT \
+                 they are given."
             )),
             StatusCode::FORBIDDEN => SecretSpecError::ProviderOperationFailed(format!(
                 "Infisical denied access (403) while {action}: {message}. Check the machine \
@@ -1485,6 +1698,189 @@ mod tests {
             requests[0].0, requests[1].0,
             "Universal Auth and secret reads must use different TCP connections"
         );
+    }
+
+    /// Serves one JWT/OIDC login and one secret read, and records the request
+    /// line and body. The login response is only sent after the body names the
+    /// expected identity and JWT, so a test fails when the wrong source wins.
+    fn jwt_auth_server(
+        login_path: &'static str,
+        expected_identity: &'static str,
+        expected_jwt: &'static str,
+    ) -> (SocketAddr, std::thread::JoinHandle<Vec<(String, String)>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for response in [
+                r#"{"accessToken":"test-token"}"#,
+                r#"{"secret":{"secretKey":"DATABASE_HOST","secretValue":"db.internal","secretValueHidden":false}}"#,
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).unwrap();
+                let mut content_length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        content_length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; content_length];
+                reader.read_exact(&mut body).unwrap();
+                let body = String::from_utf8(body).unwrap();
+                let request_line = request_line.trim_end().to_string();
+                if request_line.starts_with(&format!("POST /api/v1/auth/{login_path}/login")) {
+                    assert!(body.contains(expected_identity), "{body}");
+                    assert!(body.contains(expected_jwt), "{body}");
+                }
+                requests.push((request_line, body));
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \
+                     {}\r\nConnection: close\r\n\r\n{response}",
+                    response.len()
+                )
+                .unwrap();
+            }
+            requests
+        });
+        (endpoint, server)
+    }
+
+    fn fetch_database_host(provider: SyncProviderAdapter<InfisicalProvider>) -> SecretBytes {
+        let address = NativeAddress {
+            item: "/DATABASE_HOST".into(),
+            ..Default::default()
+        };
+        provider
+            .get(Address::Native(&address))
+            .expect("the secret read must succeed")
+            .expect("the fixture must return DATABASE_HOST")
+    }
+
+    #[test]
+    fn jwt_auth_reads_the_token_from_a_file() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), "file-token\n").unwrap();
+        let (endpoint, server) = jwt_auth_server("jwt-auth", "identity-123", "file-token");
+        let jwt_file = ProviderUrl::encode_query(&file.path().display().to_string());
+        let provider = provider(&format!(
+            "infisical://{endpoint}/{PROJECT}?tls=false&env=development&auth=jwt&identity_id=identity-123&jwt_file={jwt_file}"
+        ));
+
+        let value = fetch_database_host(provider);
+        assert_eq!(value.expose_secret(), b"db.internal");
+
+        let requests = server.join().unwrap();
+        assert!(
+            requests[0]
+                .0
+                .starts_with("POST /api/v1/auth/jwt-auth/login "),
+            "{requests:#?}"
+        );
+        assert!(
+            requests[1]
+                .0
+                .starts_with("GET /api/v4/secrets/DATABASE_HOST?"),
+            "{requests:#?}"
+        );
+    }
+
+    #[test]
+    fn oidc_auth_uses_the_oidc_login_endpoint() {
+        let (endpoint, server) = jwt_auth_server("oidc-auth", "identity-456", "oidc-token");
+        let mut provider = provider(&format!(
+            "infisical://{endpoint}/{PROJECT}?tls=false&env=development&auth=oidc&identity_id=identity-456"
+        ));
+        provider.with_credentials(ProviderCredentials::from([(
+            JWT.to_string(),
+            SecretBytes::from_utf8("oidc-token"),
+        )]));
+
+        let value = fetch_database_host(provider);
+        assert_eq!(value.expose_secret(), b"db.internal");
+
+        let requests = server.join().unwrap();
+        assert!(
+            requests[0]
+                .0
+                .starts_with("POST /api/v1/auth/oidc-auth/login "),
+            "{requests:#?}"
+        );
+    }
+
+    #[test]
+    fn jwt_auth_options_round_trip_through_the_uri() {
+        let c = config(&format!(
+            "infisical://app.infisical.com/{PROJECT}?env=dev&auth=jwt&identity_id=identity-123&jwt_file=/run/token"
+        ));
+        assert_eq!(c.auth, InfisicalAuth::Jwt);
+        assert_eq!(c.identity_id.as_deref(), Some("identity-123"));
+        assert_eq!(c.jwt_file.as_deref(), Some("/run/token"));
+
+        let uri = InfisicalProvider::new(c).uri();
+        assert!(uri.contains("auth=jwt"), "{uri}");
+        assert!(uri.contains("identity_id=identity-123"), "{uri}");
+        assert!(uri.contains("jwt_file=/run/token"), "{uri}");
+    }
+
+    #[test]
+    fn jwt_auth_explains_missing_identity_and_token() {
+        let _env = crate::tests::scrub_resolution_env();
+        let _jwt = crate::tests::EnvVarGuard::remove(INFISICAL_JWT_ENV);
+        let _jwt_file = crate::tests::EnvVarGuard::remove(INFISICAL_JWT_FILE_ENV);
+        let _identity = crate::tests::EnvVarGuard::remove(INFISICAL_IDENTITY_ID_ENV);
+        let address = NativeAddress {
+            item: "/DATABASE_HOST".into(),
+            ..Default::default()
+        };
+
+        let p = provider(&format!(
+            "infisical://app.infisical.com/{PROJECT}?env=dev&auth=jwt"
+        ));
+        let err = match p.get(Address::Native(&address)) {
+            Err(error) => error,
+            Ok(_) => panic!("JWT auth without an identity must fail"),
+        };
+        assert!(err.to_string().contains("machine identity ID"), "{err}");
+
+        let p = provider(&format!(
+            "infisical://app.infisical.com/{PROJECT}?env=dev&auth=jwt&identity_id=identity-123&jwt_file=/nonexistent/secretspec-jwt"
+        ));
+        let err = match p.get(Address::Native(&address)) {
+            Err(error) => error,
+            Ok(_) => panic!("JWT auth with an unreadable token file must fail"),
+        };
+        assert!(err.to_string().contains("Failed to read"), "{err}");
+    }
+
+    #[test]
+    fn jwt_options_without_jwt_auth_are_refused() {
+        let err = InfisicalConfig::try_from(&ProviderUrl::new(
+            Url::parse(&format!(
+                "infisical://app.infisical.com/{PROJECT}?identity_id=identity-123"
+            ))
+            .unwrap(),
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("auth=jwt"), "{err}");
+
+        let err = InfisicalConfig::try_from(&ProviderUrl::new(
+            Url::parse(&format!(
+                "infisical://app.infisical.com/{PROJECT}?auth=bogus"
+            ))
+            .unwrap(),
+        ))
+        .unwrap_err();
+        assert!(err.to_string().contains("universal-auth"), "{err}");
     }
 
     fn provider_with_token(

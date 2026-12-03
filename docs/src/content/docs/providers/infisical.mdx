@@ -91,6 +91,13 @@ The sources are tried in the listed order: `INFISICAL_JWT` overrides
 Neither endpoint needs `client_id`/`client_secret`. This is the path for a
 Kubernetes pod, a CI job with OIDC, or any workload that already has a token.
 
+Kubernetes ServiceAccount tokens carry an array-valued `aud` claim, and
+Infisical's JWT login rejects those with HTTP 500 when the identity binds the
+token audience. The upstream fix was not in a released Infisical at the time
+of writing ([tracking
+PR](https://github.com/Infisical/infisical/pull/10066)): verify your server
+build accepts a projected token before relying on this path.
+
 ### Access token
 
 A token minted elsewhere can be used directly:

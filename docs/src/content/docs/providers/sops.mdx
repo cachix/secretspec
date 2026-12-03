@@ -77,18 +77,23 @@ before adding it. Use a separate file and creation rule for each group that
 should see different values. Everyone with an identity for a recipient on a
 file can decrypt all the values in that file.
 
-With SOPS configured to find your local identity, point SecretSpec at the
-shared manifest when starting a command from your application directory:
+Require trusted-maintainer review for changes to `secretspec.toml` and
+`.sops.yaml`. Use a reviewed revision of both files and run only a command you
+trust with the decrypted values. With SOPS configured to find your local
+identity, point SecretSpec at the shared manifest from your application directory:
 
 ```bash
 secretspec --file /path/to/share/secretspec.toml run --profile development -- npm start
 ```
 
 Review the recipients recorded in the encrypted file before committing it.
-When access changes, update the creation rule and the encrypted file together.
-If a reader loses access, rotate the affected file's data key and revoke any
-service credentials they could have copied. Earlier Git revisions remain
-decryptable with identities that could read them. [SOPS key management](https://getsops.io/docs/usage/key-management/)
+When removing access, remove the recipient from the creation rule, run
+`sops updatekeys` on the existing encrypted file, and verify its remaining
+recipients. Then run `sops rotate --in-place` to rotate the file's data key
+before entering replacement credentials. Commit the rule and encrypted file
+together and revoke any service credentials the former reader could have copied.
+Earlier Git revisions remain decryptable with identities that could read them.
+[SOPS key management](https://getsops.io/docs/usage/key-management/)
 
 ## Setup
 

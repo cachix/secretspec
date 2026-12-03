@@ -4,7 +4,10 @@ use super::*;
 fn rejects_path_names() {
     assert!(validate_name("secret", "../TOKEN").is_err());
     assert!(validate_name("secret", "a/b").is_err());
+    assert!(validate_name("secret", "bad\nname").is_err());
     assert!(validate_name("secret", "TOKEN").is_ok());
+    assert!(validate_units(&["--help".to_string()]).is_err());
+    assert!(validate_units(&["app.service".to_string()]).is_ok());
 }
 
 #[test]
@@ -184,6 +187,9 @@ fn seals_credentials_with_the_item_name() {
         r#"#!/bin/sh
 case "$1" in
   encrypt)
+    # Consume stdin before exiting; otherwise the parent can race into a
+    # BrokenPipe while writing the plaintext.
+    cat >/dev/null
     # The embedded name is the item name, without the .cred suffix.
     printf '%s' "$3" > "$6"
     ;;
@@ -503,4 +509,101 @@ esac
         std::fs::read_to_string(runtime.join("current/secrets/NIXOS_TEST_SECRET")).unwrap(),
         "first-value"
     );
+}
+
+#[test]
+fn generation_base_directory_is_traversable_by_consumers() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("run");
+    let plan = Plan {
+        schema: PLAN_SCHEMA,
+        manifest: temp.path().join("secretspec.toml"),
+        profile: "default".to_string(),
+        runtime_dir: runtime.clone(),
+        cache_dir: temp.path().join("cache"),
+        credentials_dir: temp.path().join("credentials"),
+        systemd_creds: None,
+        systemctl: None,
+        path: String::new(),
+        restart_units: false,
+        secrets: Vec::new(),
+        templates: Vec::new(),
+    };
+
+    write_generation(&plan, &BTreeMap::new(), &[]).unwrap();
+
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(runtime.join("generations"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o755);
+}
+
+#[test]
+fn prune_generations_never_removes_the_current_generation() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("generations");
+    for name in ["a", "b", "c", "d"] {
+        std::fs::create_dir_all(root.join(name)).unwrap();
+    }
+    let current = root.join("a");
+
+    prune_generations(&root, &current);
+
+    assert!(current.is_dir());
+    assert!(!root.join("b").exists());
+    assert!(root.join("c").is_dir());
+    assert!(root.join("d").is_dir());
+}
+
+#[test]
+fn plan_path_keeps_only_absolute_components() {
+    assert_eq!(
+        plan_path_entries("/nix/store/a/bin::relative:.:/nix/store/b/bin"),
+        vec![
+            PathBuf::from("/nix/store/a/bin"),
+            PathBuf::from("/nix/store/b/bin")
+        ]
+    );
+}
+
+#[test]
+fn optional_secret_ignores_unreadable_cache() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = temp.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("OPTIONAL.cred"), b"not-a-credential").unwrap();
+    let fake_creds = temp.path().join("systemd-creds");
+    std::fs::write(&fake_creds, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&fake_creds, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let plan = Plan {
+        schema: PLAN_SCHEMA,
+        manifest: temp.path().join("secretspec.toml"),
+        profile: "default".to_string(),
+        runtime_dir: temp.path().join("run"),
+        cache_dir: cache,
+        credentials_dir: temp.path().join("credentials"),
+        systemd_creds: Some(fake_creds),
+        systemctl: None,
+        path: String::new(),
+        restart_units: false,
+        secrets: Vec::new(),
+        templates: Vec::new(),
+    };
+    let mut secret = PlanSecret {
+        name: "OPTIONAL".to_string(),
+        owner: "root".to_string(),
+        group: "root".to_string(),
+        mode: "0400".to_string(),
+        cache: true,
+        required: false,
+        units: Vec::new(),
+    };
+
+    assert!(cached_value(&plan, &secret).unwrap().is_none());
+    secret.required = true;
+    assert!(cached_value(&plan, &secret).is_err());
 }

@@ -9,6 +9,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- NixOS integration (0.22+). `secretspec nixos link` seals the provider
+  credentials declared with a `systemd-credential` source, and
+  `secretspec nixos refresh` installs selected values into atomically switched
+  `/run/secretspec` generations. A new `services.secretspec` NixOS module
+  supports runtime files, systemd credentials, templates with placeholders, an
+  offline `systemd-creds` cache, and an optional refresh timer. Activation
+  scripts provision the initial generation by default, automatically switching
+  to a systemd oneshot when `systemd-sysusers` or `userborn` manages users;
+  activation installs files only and systemd mode performs restarts after the
+  generation is published. No secret value enters Nix evaluation or the Nix
+  store. `secretspec nixos exec -- COMMAND` (0.22+) runs a command with the
+  installed plan's manifest, sealed provider credentials, and `extraPackages`
+  `PATH`, so provider operations use the same environment as the service
+  without exporting tokens globally.
+
+- NixOS integration behavior (0.22+):
+  - `nixos link` prompts once per sealed credential item, even when several
+    provider aliases reference the same `systemd-credential` item.
+  - `nixos refresh` reports that `nixos-rebuild switch` installs a missing
+    plan, and uses provider CLI paths from `extraPackages`.
+  - Sealed credentials and cached secrets decrypt on systemd 262, accepting
+    both item-name and full-file-name embeddings.
+  - Runtime generations are traversable by non-root consumers; pruning retains
+    the active generation; corrupt optional cache entries fall back instead of
+    aborting refresh.
+  - Plan `PATH` accepts only absolute entries, and names/templates/units reject
+    control characters, `.`/`..`, and option-like names.
+  - `nix-daemon` is a weak dependent of `secretspec.service`, so a provider
+    failure does not leave the machine without working Nix.
+
+- The flake package exposes a `buildFeatures` argument (0.22+) so deployments
+  can compile only the providers they use. The default is CLI-only and does not
+  choose a provider; for example,
+  `secretspec.packages.${system}.default.override { buildFeatures = [ "cli" "sops" "openbao" ]; }`.
+
+- The NixOS integration creates `/var/lib/secretspec` with mode 0755 so setup
+  tools can read the non-secret provider alias file. The credentials and cache
+  subdirectories remain mode 0700.
+
 - Vault and OpenBao (0.22+) read KV fields that hold a JSON object, array,
   number, or boolean as JSON text instead of reporting the secret as missing.
   Use `extract` to select a nested value.

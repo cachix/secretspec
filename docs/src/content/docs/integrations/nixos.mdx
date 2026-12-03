@@ -37,6 +37,27 @@ The integration has three goals:
 
 The rest of this page explains the pieces and the operational behavior.
 
+## Recommended secure setup
+
+For most hosts, the lowest-effort secure setup is:
+
+1. Keep secret values in a remote provider such as Bitwarden Secrets Manager,
+   OpenBao, Vault, or 1Password. Do not put values in `secretspec.toml` or Nix.
+2. Declare only provider aliases and secret names in `secretspec.toml`.
+3. Run `secretspec nixos link` once to seal the provider credential for the
+   host.
+4. Enable `services.secretspec` and consume
+   `config.services.secretspec.secrets.<name>.path`, or use
+   `LoadCredential`/`LoadCredentialEncrypted` for systemd services.
+5. Leave `cache` enabled unless the host must never retain values offline.
+   Mark a secret `required = false` only when absence is acceptable.
+6. For the Nix GitHub token, use the daemon-only `NIX_CONFIG` pattern below.
+   Never put the token in `nix.settings`, `nix.extraOptions`, or a world-readable
+   file in the Nix store.
+
+Avoid `systemd.services.*.environment` and `environment.variables` for secret
+values; those become visible in the Nix store and process listings.
+
 ## Installation
 
 Add the flake input and module:
@@ -61,9 +82,9 @@ The module defaults to the `secretspec` package from nixpkgs. Pin or override
 channel. The flake also exposes `packages.<system>.default`, built from this
 checkout, for testing unreleased changes.
 
-The flake package compiles the CLI and the BWS provider by default. Override
-`buildFeatures` when a host uses another provider, so the refresh service does
-not start without that provider compiled in:
+The flake package is CLI-only by default. Override `buildFeatures` with the
+provider features the host uses, so the refresh service does not start without
+a required provider compiled in:
 
 ```nix
 services.secretspec.package =
@@ -128,8 +149,8 @@ services.secretspec = {
   manifest = ./secretspec.toml;
   profile = "production";
 
-  # Provider CLIs used by refresh, e.g. Bitwarden Secrets Manager.
-  extraPackages = [ pkgs.bws ];
+  # Add provider CLI packages only when the selected provider needs one.
+  extraPackages = [ ];
 
   # Optional background refresh; the initial refresh runs at activation.
   refreshInterval = "6h";

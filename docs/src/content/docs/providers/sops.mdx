@@ -43,6 +43,53 @@ $ secretspec run --provider sops://secrets.enc.yaml -- npm start
 
 See [Setup](#setup) if SOPS does not already know which keys to use.
 
+## Share encrypted files with a team
+
+A team can keep `secretspec.toml`, `.sops.yaml`, and the encrypted files in a
+shared Git repository. Each reader keeps their private identity outside the
+repository and gives the maintainer their public age recipient.
+
+This example maps the `development` profile to `vault/example.development.enc.yaml`.
+
+```toml title="secretspec.toml"
+[project]
+name = "example"
+revision = "1.0"
+
+[providers]
+team_sops = "sops://vault/{project}.{profile}.enc.yaml?sops_config=.sops.yaml"
+
+[profiles.development.defaults]
+providers = ["team_sops"]
+
+[profiles.development]
+DATABASE_URL = { description = "Development database connection string" }
+```
+
+```yaml title=".sops.yaml"
+creation_rules:
+  - path_regex: '^vault/example\.development\.enc\.yaml$'
+    age: 'FIRST_VERIFIED_RECIPIENT,SECOND_VERIFIED_RECIPIENT'
+```
+
+Verify each public recipient with its owner through a separate trusted channel
+before adding it. Use a separate file and creation rule for each group that
+should see different values. Everyone with an identity for a recipient on a
+file can decrypt all the values in that file.
+
+With SOPS configured to find your local identity, point SecretSpec at the
+shared manifest when starting a command from your application directory:
+
+```bash
+secretspec --file /path/to/share/secretspec.toml run --profile development -- npm start
+```
+
+Review the recipients recorded in the encrypted file before committing it.
+When access changes, update the creation rule and the encrypted file together.
+If a reader loses access, rotate the affected file's data key and revoke any
+service credentials they could have copied. Earlier Git revisions remain
+decryptable with identities that could read them. [SOPS key management](https://getsops.io/docs/usage/key-management/)
+
 ## Setup
 
 ### Prerequisites

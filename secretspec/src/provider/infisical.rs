@@ -19,8 +19,9 @@
 //! `?auth=jwt` (static keys or a JWKS in Infisical) or `?auth=oidc` (OIDC
 //! discovery in Infisical) and name the machine identity with `?identity_id=`.
 //! The JWT is read, in order, from the `jwt` provider credential or
-//! `INFISICAL_JWT`, from `?jwt_file=` or `INFISICAL_JWT_FILE`, or from the
-//! Kubernetes ServiceAccount token at its default path. `auth=jwt` and
+//! `INFISICAL_JWT`, or from `?jwt_file=` or `INFISICAL_JWT_FILE`: the file is
+//! named by the deployment, never guessed, so a pod projects a ServiceAccount
+//! token for Infisical's audience and points `jwt_file=` at it. `auth=jwt` and
 //! `auth=oidc` differ only in which Infisical login endpoint receives the JWT;
 //! both rely on the identity's own validation settings.
 //!
@@ -113,11 +114,6 @@ const INFISICAL_JWT_ENV: &str = "INFISICAL_JWT";
 const INFISICAL_JWT_FILE_ENV: &str = "INFISICAL_JWT_FILE";
 const INFISICAL_IDENTITY_ID_ENV: &str = "INFISICAL_IDENTITY_ID";
 const INFISICAL_TOKEN_ENV: &str = "INFISICAL_TOKEN";
-/// The projected ServiceAccount token every pod gets unless it opts out. Used
-/// only as a last resort when JWT auth was selected and no other source is
-/// configured, so an in-cluster workload needs no path of its own.
-const KUBERNETES_SERVICE_ACCOUNT_TOKEN: &str =
-    "/var/run/secrets/kubernetes.io/serviceaccount/token";
 /// The environment variables naming the instance, in the Infisical CLI's own
 /// precedence order: `INFISICAL_DOMAIN` first, then the legacy
 /// `INFISICAL_API_URL` it superseded but still honours (`util.GetEnvDomain`).
@@ -612,7 +608,8 @@ impl InfisicalProvider {
                      {CLIENT_SECRET} provider credentials (or a ready-made {TOKEN}), or set \
                      {INFISICAL_CLIENT_ID_ENV} and {INFISICAL_CLIENT_SECRET_ENV} (or \
                      {INFISICAL_TOKEN_ENV}). For a workload that already holds a JWT, set \
-                     `auth=jwt` or `auth=oidc` and `identity_id=` in the provider URI instead."
+                     `auth=jwt` or `auth=oidc` with `identity_id=` and `jwt_file=` in the \
+                     provider URI instead."
                 )));
             }
             (Some(_), None) => {
@@ -728,10 +725,10 @@ impl InfisicalProvider {
 
     /// The JWT to exchange, from the most explicit source available.
     ///
-    /// A credential or `INFISICAL_JWT` wins, then an explicit file, then the
-    /// Kubernetes ServiceAccount token every pod already has. The default is a
-    /// last resort: a laptop has no such file, and an in-cluster workload may
-    /// project a token with a narrower audience somewhere else.
+    /// A credential or `INFISICAL_JWT` wins, then an explicit file. No token
+    /// source is guessed: the deployment names the file, so a pod projects a
+    /// ServiceAccount token for Infisical's audience and points `jwt_file=`
+    /// at it rather than reusing a token minted for the Kubernetes API.
     fn resolve_jwt(&self) -> Result<SecretBytes> {
         if let Some(jwt) = credential_or_env(&self.credentials, JWT, INFISICAL_JWT_ENV) {
             let jwt = jwt.try_as_utf8()?.trim().to_string();
@@ -747,18 +744,13 @@ impl InfisicalProvider {
             .ok()
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
-        let path = self.config.jwt_file.clone().or(from_env).or_else(|| {
-            std::path::Path::new(KUBERNETES_SERVICE_ACCOUNT_TOKEN)
-                .is_file()
-                .then(|| KUBERNETES_SERVICE_ACCOUNT_TOKEN.to_string())
-        });
-
-        let Some(path) = path else {
+        let Some(path) = self.config.jwt_file.clone().or(from_env) else {
             return Err(SecretSpecError::ProviderOperationFailed(format!(
                 "No JWT available for Infisical {} auth. Configure the {JWT} provider \
-                 credential or {INFISICAL_JWT_ENV}, set `jwt_file=` or {INFISICAL_JWT_FILE_ENV}, \
-                 or run in a pod with a Kubernetes ServiceAccount token at \
-                 {KUBERNETES_SERVICE_ACCOUNT_TOKEN}.",
+                 credential or {INFISICAL_JWT_ENV}, or point `jwt_file=` (or \
+                 {INFISICAL_JWT_FILE_ENV}) at a token file -- a Kubernetes pod projects a \
+                 ServiceAccount token for Infisical's audience and names it with \
+                 `jwt_file=`.",
                 self.config.auth.as_str()
             )));
         };
@@ -1860,6 +1852,33 @@ mod tests {
             Ok(_) => panic!("JWT auth with an unreadable token file must fail"),
         };
         assert!(err.to_string().contains("Failed to read"), "{err}");
+    }
+
+    /// Without a JWT source the error names the settings that supply one: no
+    /// token file is guessed, not even a pod's ServiceAccount token, which
+    /// would be sent to a host the token was never minted for.
+    #[test]
+    fn jwt_auth_without_a_token_source_names_the_file_setting() {
+        let _env = crate::tests::scrub_resolution_env();
+        let _jwt = crate::tests::EnvVarGuard::remove(INFISICAL_JWT_ENV);
+        let _jwt_file = crate::tests::EnvVarGuard::remove(INFISICAL_JWT_FILE_ENV);
+        let address = NativeAddress {
+            item: "/DATABASE_HOST".into(),
+            ..Default::default()
+        };
+
+        let p = provider(&format!(
+            "infisical://app.infisical.com/{PROJECT}?env=dev&auth=jwt&identity_id=identity-123"
+        ));
+        let err = match p.get(Address::Native(&address)) {
+            Err(error) => error,
+            Ok(_) => panic!("JWT auth without a token source must fail"),
+        };
+        assert!(err.to_string().contains("`jwt_file=`"), "{err}");
+        assert!(
+            !err.to_string().contains("/var/run/secrets"),
+            "the pod's default token path must not be offered: {err}"
+        );
     }
 
     #[test]

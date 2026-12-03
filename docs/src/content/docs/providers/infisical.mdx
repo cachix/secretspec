@@ -79,10 +79,11 @@ infisical://vault.example.com/{project-id}?env=prod&auth=jwt&identity_id={identi
   the token.
 - `?identity_id=` (or `INFISICAL_IDENTITY_ID`) names the machine identity. The
   ID is an identifier, not a secret.
-- The JWT comes from the `jwt` provider credential or `INFISICAL_JWT`, from
-  `?jwt_file=` or `INFISICAL_JWT_FILE`, or from the Kubernetes ServiceAccount
-  token at `/var/run/secrets/kubernetes.io/serviceaccount/token`. A projected
-  token with a narrower audience is best supplied with `jwt_file`.
+- The JWT comes from the `jwt` provider credential or `INFISICAL_JWT`, or from
+  `?jwt_file=` or `INFISICAL_JWT_FILE`. No token source is guessed: the
+  deployment names the file. A Kubernetes pod projects a ServiceAccount token
+  for Infisical's audience and points `jwt_file=` at it — the pod's default
+  token, minted for the Kubernetes API, is never picked up on its own.
 
 The sources are tried in the listed order: `INFISICAL_JWT` overrides
 `?jwt_file=`, and the URI path overrides `INFISICAL_JWT_FILE`.

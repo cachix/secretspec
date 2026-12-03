@@ -310,8 +310,17 @@ impl PlanPath {
         if plan.path.is_empty() {
             return Self { previous: None };
         }
+        // Only accept absolute entries. A plan is root-readable, but ignoring
+        // empty/relative components keeps `nixos exec` from searching the
+        // caller's working directory as root.
+        let paths = plan_path_entries(&plan.path);
+        if paths.is_empty() {
+            return Self { previous: None };
+        }
+        let Ok(mut value) = std::env::join_paths(paths) else {
+            return Self { previous: None };
+        };
         let previous = std::env::var_os("PATH");
-        let mut value = OsString::from(&plan.path);
         if let Some(previous) = &previous {
             value.push(":");
             value.push(previous);
@@ -323,6 +332,12 @@ impl PlanPath {
             previous: Some(previous),
         }
     }
+}
+
+fn plan_path_entries(path: &str) -> Vec<PathBuf> {
+    std::env::split_paths(path)
+        .filter(|path| path.is_absolute())
+        .collect()
 }
 
 impl Drop for PlanPath {
@@ -387,7 +402,17 @@ fn cached_value(plan: &Plan, secret: &PlanSecret) -> Result<Option<SecretBytes>>
     if !path.exists() {
         return Ok(None);
     }
-    decrypt_file(&plan.systemd_creds(), &path).map(Some)
+    match decrypt_file(&plan.systemd_creds(), &path) {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if !secret.required => {
+            eprintln!(
+                "secretspec: warning: ignoring unreadable cache entry for optional secret '{}': {error}",
+                secret.name
+            );
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn current_value(plan: &Plan, name: &str) -> Option<SecretBytes> {
@@ -608,9 +633,16 @@ fn write_generation(
     templates: &[Rendered],
 ) -> Result<()> {
     fs::create_dir_all(&plan.runtime_dir)?;
-    let generation = plan.runtime_dir.join("generations").join(generation_id());
-    fs::create_dir_all(generation.join("secrets"))?;
-    fs::create_dir_all(generation.join("templates"))?;
+    let generations = plan.runtime_dir.join("generations");
+    fs::create_dir_all(&generations)?;
+    // The current symlink points through this directory. Consumers may run as
+    // an unprivileged user, so the directory itself must be traversable even
+    // though each secret/template keeps its own mode.
+    set_mode(&generations, 0o755)?;
+    let generation = generations.join(generation_id());
+    fs::create_dir(&generation)?;
+    fs::create_dir(generation.join("secrets"))?;
+    fs::create_dir(generation.join("templates"))?;
     set_mode(&generation, 0o755)?;
     set_mode(&generation.join("secrets"), 0o755)?;
     set_mode(&generation.join("templates"), 0o755)?;
@@ -644,7 +676,7 @@ fn write_generation(
         Path::new("generations").join(generation_id_from(&generation)?),
         &link,
     )?;
-    prune_generations(&plan.runtime_dir.join("generations"));
+    prune_generations(&generations, &generation);
     Ok(())
 }
 
@@ -670,17 +702,21 @@ fn atomic_symlink(target: PathBuf, link: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prune_generations(root: &Path) {
+fn prune_generations(root: &Path, current: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
     let mut generations: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
+        .filter(|path| path != current && path.is_dir())
         .collect();
     generations.sort();
-    let remove = generations.len().saturating_sub(KEEP_GENERATIONS);
+    // Keep the active generation plus the two newest inactive ones. This also
+    // prevents a backwards clock jump from pruning the generation `current`
+    // points at.
+    let keep = KEEP_GENERATIONS.saturating_sub(1);
+    let remove = generations.len().saturating_sub(keep);
     for path in generations.into_iter().take(remove) {
         let _ = fs::remove_dir_all(path);
     }

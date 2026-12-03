@@ -255,6 +255,7 @@ fn validate_name(kind: &str, name: &str) -> Result<()> {
         || name == "."
         || name == ".."
         || name.contains(['/', '\\', '\0'])
+        || name.chars().any(char::is_control)
     {
         return Err(SecretSpecError::InvalidSpec(format!(
             "invalid NixOS {kind} name '{name}': expected one filename"
@@ -265,7 +266,11 @@ fn validate_name(kind: &str, name: &str) -> Result<()> {
 
 fn validate_units(units: &[String]) -> Result<()> {
     for unit in units {
-        if unit.trim().is_empty() || unit.contains(['/', '\0']) {
+        if unit.trim().is_empty()
+            || unit.starts_with('-')
+            || unit.contains(['/', '\0'])
+            || unit.chars().any(char::is_control)
+        {
             return Err(SecretSpecError::InvalidSpec(format!(
                 "invalid systemd unit name '{unit}'"
             )));
@@ -403,6 +408,10 @@ mod platform {
         _force: bool,
         _systemd_creds: Option<&Path>,
     ) -> Result<LinkReport> {
+        Err(unsupported())
+    }
+
+    pub(super) fn exec(_plan: &Plan, _command: &[String], _reason: Option<&str>) -> Result<()> {
         Err(unsupported())
     }
 

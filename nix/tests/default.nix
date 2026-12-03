@@ -28,7 +28,6 @@ let
   secretspecPackage = pkgs.callPackage ../package.nix {
     buildFeatures = [
       "cli"
-      "bws"
     ];
   };
 
@@ -139,6 +138,7 @@ in
         useSystemdActivation = true;
         secrets.TOKEN = {
           cache = false;
+          owner = "nobody";
           units = [ "consumer.service" ];
         };
         secrets.OPTIONAL = {
@@ -169,6 +169,8 @@ in
     testScript = ''
       machine.wait_for_unit("consumer.service")
       machine.succeed("test \"$(cat /run/secret.out)\" = vm-secrettoken=vm-secret")
+      machine.succeed("sudo -u nobody cat /run/secretspec/current/secrets/TOKEN > /run/nobody.out")
+      machine.succeed("test \"$(cat /run/nobody.out)\" = vm-secret")
       machine.succeed("test ! -e /run/secretspec/current/secrets/OPTIONAL")
       machine.succeed("test \"$(systemctl show secretspec.service --property=Result --value)\" = success")
     '';

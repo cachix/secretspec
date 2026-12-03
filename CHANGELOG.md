@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Infisical provider supports JWT and OIDC machine-identity authentication
-  (0.22+), for workloads that already hold a JWT such as a Kubernetes
+  (0.23+), for workloads that already hold a JWT such as a Kubernetes
   ServiceAccount token projected for Infisical's audience. Set `?auth=jwt` or
   `?auth=oidc` with `?identity_id=`, and source the token from the `jwt`
   credential, `INFISICAL_JWT`, or a file named with `?jwt_file=` or

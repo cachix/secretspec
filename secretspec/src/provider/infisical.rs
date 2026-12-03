@@ -453,12 +453,21 @@ impl InfisicalProvider {
 
     /// Renders the provider URI with the supplied entry-addressing defaults.
     ///
-    /// The public URI passes the configured environment and path through. Entry
-    /// comparison omits both from the underlying project container and resolves
-    /// them alongside the address instead, so aliases with different defaults
-    /// can still compare the physical entries they actually reach without
-    /// changing either alias's cache identity.
-    fn render_uri(&self, environment: Option<&str>, path: Option<&str>) -> String {
+    /// The public URI passes the configured environment and path through, and
+    /// names the auth settings too: they are attribution, not addressing, so
+    /// `auth_settings` drops them from both storage identities, where two
+    /// aliases that authenticate differently but address the same store must
+    /// not take distinct identities. Entry comparison omits the environment
+    /// and path from the underlying project container and resolves them
+    /// alongside the address instead, so aliases with different defaults can
+    /// still compare the physical entries they actually reach without changing
+    /// either alias's cache identity.
+    fn render_uri(
+        &self,
+        environment: Option<&str>,
+        path: Option<&str>,
+        auth_settings: bool,
+    ) -> String {
         let plain_http = self.config.endpoint.starts_with("http://");
         let host = self
             .config
@@ -473,17 +482,19 @@ impl InfisicalProvider {
         if let Some(path) = path.filter(|path| *path != DEFAULT_PATH) {
             query.push(format!("path={}", ProviderUrl::encode_query(path)));
         }
-        if self.config.auth != InfisicalAuth::UniversalAuth {
-            query.push(format!("auth={}", self.config.auth.as_str()));
-        }
-        if let Some(identity_id) = &self.config.identity_id {
-            query.push(format!(
-                "identity_id={}",
-                ProviderUrl::encode_query(identity_id)
-            ));
-        }
-        if let Some(jwt_file) = &self.config.jwt_file {
-            query.push(format!("jwt_file={}", ProviderUrl::encode_query(jwt_file)));
+        if auth_settings {
+            if self.config.auth != InfisicalAuth::UniversalAuth {
+                query.push(format!("auth={}", self.config.auth.as_str()));
+            }
+            if let Some(identity_id) = &self.config.identity_id {
+                query.push(format!(
+                    "identity_id={}",
+                    ProviderUrl::encode_query(identity_id)
+                ));
+            }
+            if let Some(jwt_file) = &self.config.jwt_file {
+                query.push(format!("jwt_file={}", ProviderUrl::encode_query(jwt_file)));
+            }
         }
         if plain_http {
             query.push("tls=false".to_string());
@@ -1351,11 +1362,22 @@ impl super::ProviderBase for InfisicalProvider {
         self.render_uri(
             self.config.environment.as_deref(),
             Some(self.config.path.as_str()),
+            true,
+        )
+    }
+
+    /// Auth settings select credentials, not storage: a cache keyed on them
+    /// would let two aliases of one store shadow each other's entries.
+    fn storage_identity(&self) -> String {
+        self.render_uri(
+            self.config.environment.as_deref(),
+            Some(self.config.path.as_str()),
+            false,
         )
     }
 
     fn entry_container_identity(&self) -> String {
-        self.render_uri(None, None)
+        self.render_uri(None, None, false)
     }
 
     fn supported_coords(&self) -> &'static [&'static str] {
@@ -2545,6 +2567,37 @@ mod tests {
                 .same_entries(Address::Native(&addr), &pinned_dev, Address::Native(&addr),)
                 .unwrap(),
             "different Infisical environments must remain distinct"
+        );
+    }
+
+    /// Auth settings select credentials, not storage. Two aliases that
+    /// authenticate differently but address the same entry must be seen as
+    /// one destination, or `import` would miss the collision and let the
+    /// second value overwrite the first.
+    #[test]
+    fn auth_settings_do_not_distinguish_the_same_entry() {
+        let universal = provider(&format!("infisical://app.infisical.com/{PROJECT}?env=prod"));
+        let jwt = provider(&format!(
+            "infisical://app.infisical.com/{PROJECT}?env=prod&auth=jwt&identity_id=identity-123&jwt_file=/run/token"
+        ));
+        let addr = NativeAddress {
+            item: "/DB_PASSWORD".into(),
+            ..Default::default()
+        };
+
+        // Public attribution keeps the auth settings...
+        assert_ne!(universal.uri(), jwt.uri());
+        // ...while both storage identities drop them.
+        assert_eq!(universal.storage_identity(), jwt.storage_identity());
+        assert_eq!(
+            universal.entry_container_identity(),
+            jwt.entry_container_identity()
+        );
+        assert!(
+            universal
+                .same_entries(Address::Native(&addr), &jwt, Address::Native(&addr))
+                .unwrap(),
+            "a JWT alias and a Universal Auth alias reach the same Infisical secret"
         );
     }
 

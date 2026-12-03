@@ -23,7 +23,10 @@
 //! named by the deployment, never guessed, so a pod projects a ServiceAccount
 //! token for Infisical's audience and points `jwt_file=` at it. `auth=jwt` and
 //! `auth=oidc` differ only in which Infisical login endpoint receives the JWT;
-//! both rely on the identity's own validation settings.
+//! both rely on the identity's own validation settings. A ready-made token
+//! applies to Universal Auth only: with JWT or OIDC auth selected, the JWT is
+//! always exchanged, since an ambient access token may name a different
+//! identity.
 //!
 //! Service tokens are not supported: Infisical deprecated them in favour of
 //! machine identities.
@@ -566,10 +569,11 @@ impl InfisicalProvider {
 
     /// Resolves the access token, logging in at most once.
     ///
-    /// An already-minted token is used directly; otherwise a machine
-    /// identity's credentials are exchanged for one. Infisical's tokens are
-    /// short-lived (7200s by default), which outlives any single SecretSpec
-    /// invocation, so the token is fetched once and never renewed.
+    /// An already-minted token is used directly in the default Universal Auth
+    /// mode; otherwise a machine identity's credentials or JWT are exchanged
+    /// for one. Infisical's tokens are short-lived (7200s by default), which
+    /// outlives any single SecretSpec invocation, so the token is fetched once
+    /// and never renewed.
     ///
     /// The login is awaited rather than blocked on: this runs inside the
     /// runtime that [`block_on`](super::block_on) already entered for the
@@ -581,9 +585,15 @@ impl InfisicalProvider {
         // call retries instead of caching the error.
         self.token
             .get_or_try_init(|| async {
-                // An absent credential permits login; an explicit value is
-                // always used, with validation at the request boundary.
-                match credential_or_env(&self.credentials, TOKEN, INFISICAL_TOKEN_ENV) {
+                // A ready-made token is honoured only in the default auth mode.
+                // JWT and OIDC auth name the identity in the URI, so an ambient
+                // access token there could belong to a different identity or be
+                // stale; the JWT is always exchanged instead. An absent
+                // credential permits login.
+                let ready_made = (self.config.auth == InfisicalAuth::UniversalAuth)
+                    .then(|| credential_or_env(&self.credentials, TOKEN, INFISICAL_TOKEN_ENV))
+                    .flatten();
+                match ready_made {
                     Some(token) => Ok(token),
                     None => self.login().await,
                 }
@@ -1827,6 +1837,32 @@ mod tests {
             requests[0]
                 .0
                 .starts_with("POST /api/v1/auth/oidc-auth/login "),
+            "{requests:#?}"
+        );
+    }
+
+    /// A ready-made access token is honoured only in the default auth mode:
+    /// with JWT or OIDC auth selected it would name a different identity, so
+    /// the JWT is exchanged even when one is ambient.
+    #[test]
+    fn an_ambient_access_token_does_not_bypass_jwt_login() {
+        let (endpoint, server) = jwt_auth_server("jwt-auth", "identity-123", "jwt-token");
+        let mut provider = provider(&format!(
+            "infisical://{endpoint}/{PROJECT}?tls=false&env=development&auth=jwt&identity_id=identity-123"
+        ));
+        provider.with_credentials(ProviderCredentials::from([
+            (TOKEN.to_string(), SecretBytes::from_utf8("ambient-token")),
+            (JWT.to_string(), SecretBytes::from_utf8("jwt-token")),
+        ]));
+
+        let value = fetch_database_host(provider);
+        assert_eq!(value.expose_secret(), b"db.internal");
+
+        let requests = server.join().unwrap();
+        assert!(
+            requests[0]
+                .0
+                .starts_with("POST /api/v1/auth/jwt-auth/login "),
             "{requests:#?}"
         );
     }

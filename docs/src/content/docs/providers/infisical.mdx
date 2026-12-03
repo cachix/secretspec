@@ -106,6 +106,10 @@ A token minted elsewhere can be used directly:
 $ export INFISICAL_TOKEN=...
 ```
 
+The token applies to the default (Universal Auth) mode only. With
+`?auth=jwt` or `?auth=oidc` it is ignored and the JWT is always exchanged: an
+ambient access token may belong to a different identity.
+
 Service tokens are not supported: Infisical deprecated them in favour of
 machine identities.
 
@@ -125,8 +129,9 @@ client_secret = "keyring"
 ```
 
 The provider declares `client_id` and `client_secret` for Universal Auth,
-`jwt` for JWT or OIDC auth, and `token` for a ready-made access token. Each
-falls back to its corresponding environment variable when it is not declared.
+`jwt` for JWT or OIDC auth, and `token` for a ready-made access token (the
+default auth mode only). Each falls back to its corresponding environment
+variable when it is not declared.
 Use `secretspec config provider login infisical` to store declared credentials.
 
 ## Provider credentials

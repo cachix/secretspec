@@ -98,15 +98,20 @@ file together. Editing the creation rule alone leaves existing files as they are
 To remove a reader:
 
 1. Remove their recipient from the creation rule in `.sops.yaml`.
-2. Apply the rule to the existing file. Confirm that the proposed recipients
-   match the remaining readers, then rotate the file's data key before committing.
+2. Apply the rule to the existing file and accept the recipient changes when
+   prompted. Verify that the encrypted file lists only the remaining recipients.
 
    ```bash
    sops updatekeys vault/example.development.enc.yaml
+   ```
+
+3. After verifying the recipients, rotate the file's data key and commit the
+   updated rule and encrypted file together.
+
+   ```bash
    sops rotate --in-place vault/example.development.enc.yaml
    ```
 
-3. Commit the updated rule and encrypted file together.
 4. Replace the credentials stored in the file and revoke the old ones with
    their issuers.
 

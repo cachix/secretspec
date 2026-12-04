@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On macOS, memory-backed file exports from separate processes now share RAM volumes when they have the same owner.
+
 - Vault and OpenBao (0.22+) read KV fields that hold a JSON object, array,
   number, or boolean as JSON text instead of reporting the secret as missing.
   Use `extract` to select a nested value.

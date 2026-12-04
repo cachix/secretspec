@@ -2586,9 +2586,9 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 
 [[package]]
 name = "file-lease"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42c7b104a34bde65ef60a8906d4b3477cdcca268c94d108a79c4d4cc48bbddd4"
+checksum = "b058cc71c5c89bd310235cbf5943df4c725d183fc1ef0fc16002daf738542bd7"
 dependencies = [
  "core-foundation 0.10.1",
  "libc",

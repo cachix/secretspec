@@ -46,13 +46,16 @@ impl FileLease {
                 }
             })
             .filter(|path| path.is_file());
-        Self(
-            ::file_lease::FileLease::new(owner).with_helper_executable(
-                configured
-                    .or(sibling)
-                    .unwrap_or_else(|| PathBuf::from("secretspec")),
-            ),
-        )
+        let lease = ::file_lease::FileLease::new(owner).with_helper_executable(
+            configured
+                .or(sibling)
+                .unwrap_or_else(|| PathBuf::from("secretspec")),
+        );
+        Self(if owner == std::process::id() {
+            lease
+        } else {
+            lease.with_owner_pool()
+        })
     }
 
     /// Select the matching SecretSpec executable before cloning or installing.

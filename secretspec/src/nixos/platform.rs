@@ -26,7 +26,7 @@ pub(super) fn ensure_root() -> Result<()> {
             .status()
             .map_err(|error| {
                 SecretSpecError::ProviderOperationFailed(format!(
-                    "NixOS credential operations must run as root: {error}; rerun with sudo"
+                    "Nix credential operations must run as root: {error}; rerun with sudo"
                 ))
             })?;
     std::process::exit(status.code().unwrap_or(1));
@@ -731,7 +731,12 @@ fn write_owned_file(path: &Path, bytes: &[u8], owner: &str, group: &str, mode: u
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    chown(path, owner, group)?;
+    // User-level integrations create files as the invoking user and use empty
+    // owner/group to mean "leave ownership alone". Root managers still set
+    // explicit names.
+    if !(owner.is_empty() && group.is_empty()) {
+        chown(path, owner, group)?;
+    }
     set_mode(path, mode)?;
     Ok(())
 }
@@ -767,8 +772,16 @@ fn temp_path(destination: &Path) -> PathBuf {
 }
 
 fn chown(path: &Path, owner: &str, group: &str) -> Result<()> {
-    let uid = lookup_uid(owner)?;
-    let gid = lookup_gid(group)?;
+    let uid = if owner.is_empty() {
+        unsafe { libc::geteuid() }
+    } else {
+        lookup_uid(owner)?
+    };
+    let gid = if group.is_empty() {
+        unsafe { libc::getegid() }
+    } else {
+        lookup_gid(group)?
+    };
     if unsafe { libc::chown(cstring(path)?.as_ptr(), uid, gid) } != 0 {
         return Err(SecretSpecError::Io(std::io::Error::last_os_error()));
     }

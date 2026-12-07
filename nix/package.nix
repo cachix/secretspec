@@ -4,9 +4,9 @@
   pkg-config,
   cmake,
   perl,
-  # Providers compiled into the CLI. The default is CLI-only so the package
-  # does not choose a storage backend for the user; override this list with the
-  # provider features a host actually uses.
+  # Provider features compiled into the CLI. The default is CLI-only so the
+  # package does not choose a storage backend for the user; override this list
+  # with the provider features a host actually uses.
   buildFeatures ? [
     "cli"
   ],

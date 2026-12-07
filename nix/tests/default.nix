@@ -4,6 +4,7 @@
 #   nix-build nix/tests -A systemd-creds
 #   nix-build nix/tests -A module-activation
 #   nix-build nix/tests -A module-refresh
+#   nix-build nix/tests -A module-extends
 #
 # These are NixOS VM tests and can run on non-NixOS Linux hosts. The
 # systemd-creds test uses the host credential key, not TPM2.
@@ -39,6 +40,33 @@ let
 
     [profiles.default]
     TOKEN = { description = "test" }
+  '';
+
+  extendsParent = pkgs.writeText "secretspec-parent.toml" ''
+    [project]
+    name = "nixos-extends-parent"
+    revision = "1.0"
+    require_reason = false
+
+    [providers]
+    test-env = "env://"
+
+    [profiles.default]
+    TOKEN = { description = "parent token", providers = ["test-env"] }
+  '';
+
+  extendsChild = pkgs.writeText "secretspec-child.toml" ''
+    [project]
+    name = "nixos-extends-child"
+    revision = "1.0"
+    require_reason = false
+    extends = ["${extendsParent}"]
+
+    [providers]
+    test-env = "env://"
+
+    [profiles.default]
+    EXTRA = { description = "child token", providers = ["test-env"] }
   '';
 
   nixosTest = if pkgs ? testers then pkgs.testers.nixosTest else pkgs.nixosTest;
@@ -173,6 +201,43 @@ in
       machine.succeed("test \"$(cat /run/nobody.out)\" = vm-secret")
       machine.succeed("test ! -e /run/secretspec/current/secrets/OPTIONAL")
       machine.succeed("test \"$(systemctl show secretspec.service --property=Result --value)\" = success")
+    '';
+  };
+
+  # Secret names declared in an extended manifest must be discovered too.
+  module-extends = nixosTest {
+    name = "secretspec-module-extends";
+    nodes.machine = { pkgs, ... }: {
+      imports = [ ../../nix/nixos.nix ];
+      system.stateVersion = "26.05";
+
+      services.secretspec = {
+        enable = true;
+        package = secretspecPackage;
+        manifest = extendsChild;
+        useSystemdActivation = true;
+      };
+
+      systemd.services.secretspec.environment.TOKEN = "parent-secret";
+      systemd.services.secretspec.environment.EXTRA = "child-secret";
+
+      systemd.services.consumer = {
+        wantedBy = [ "multi-user.target" ];
+        after = [ "secretspec.service" ];
+        requires = [ "secretspec.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${pkgs.bash}/bin/bash -c 'cat /run/secretspec/current/secrets/TOKEN > /run/parent.out; cat /run/secretspec/current/secrets/EXTRA > /run/child.out'";
+        };
+      };
+    };
+    testScript = ''
+      machine.wait_for_unit("consumer.service")
+      machine.succeed("test \"$(cat /run/parent.out)\" = parent-secret")
+      machine.succeed("test \"$(cat /run/child.out)\" = child-secret")
+      machine.succeed("test \"$(stat -c %a /run/secretspec/current/secrets/TOKEN)\" = 400")
+      machine.succeed("test \"$(stat -c %a /run/secretspec/current/secrets/EXTRA)\" = 400")
     '';
   };
 }

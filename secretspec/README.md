@@ -69,7 +69,7 @@ SecretSpec fixes this by separating secret **declaration** from secret **storage
 - **[Docker credential helper](https://secretspec.dev/integrations/docker/)** (0.20+): Authenticate registry pulls and pushes through any SecretSpec provider
 - **[Git credential helper](https://secretspec.dev/integrations/git/)** (0.20+): Authenticate Git HTTPS and
   `git send-email` SMTP operations through any SecretSpec provider
-- **[NixOS integration](https://secretspec.dev/integrations/nixos/)** (0.22+): Provision declared secrets into `/run`, systemd credentials, templates, and Nix access-token config without putting values in the Nix store
+- **[Nix integrations](https://secretspec.dev/integrations/nixos/)** (0.22+): NixOS, Home Manager, and nix-darwin modules provision declared secrets into runtime files, systemd credentials, templates, and Nix access-token config without putting values in the Nix store
 - **[Discovery](https://secretspec.dev/reference/cli#init)**: `secretspec init` to discover secrets from existing `.env` files
 - **[Claude Code credential integration](https://secretspec.dev/integrations/claude-code/)** (0.21+): Configure, store, and remove API or gateway credentials through Claude Code's native `apiKeyHelper`
 
@@ -181,11 +181,12 @@ services.secretspec = {
 };
 ```
 
-Values are written to `/run/secretspec`, never to the Nix store. Use
-`secretspec nixos exec -- COMMAND` (0.22+) to run provider commands with the
-installed plan's sealed credentials and `extraPackages` `PATH`. See the
-[NixOS integration guide](https://secretspec.dev/integrations/nixos/) for
-templates, systemd credentials, offline caching, and fresh-install bootstrap.
+Values are written to a runtime generation, never to the Nix store. Use
+`secretspec nixos exec -- COMMAND` (0.22+) on NixOS to run provider commands
+with the installed plan's sealed credentials and `extraPackages` `PATH`. See
+the [Nix integrations guide](https://secretspec.dev/integrations/nixos/) for
+NixOS, Home Manager, and nix-darwin setup, templates, systemd credentials,
+offline caching, and fresh-install bootstrap.
 
 ### Docker (0.22+)
 

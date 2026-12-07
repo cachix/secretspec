@@ -607,3 +607,40 @@ fn optional_secret_ignores_unreadable_cache() {
     secret.required = true;
     assert!(cached_value(&plan, &secret).is_err());
 }
+
+#[test]
+fn empty_ownership_keeps_process_owner() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("run");
+    let plan = Plan {
+        schema: PLAN_SCHEMA,
+        manifest: temp.path().join("secretspec.toml"),
+        profile: "default".to_string(),
+        runtime_dir: runtime.clone(),
+        cache_dir: temp.path().join("cache"),
+        credentials_dir: temp.path().join("credentials"),
+        systemd_creds: None,
+        systemctl: None,
+        path: String::new(),
+        restart_units: false,
+        secrets: vec![PlanSecret {
+            name: "TOKEN".to_string(),
+            owner: String::new(),
+            group: String::new(),
+            mode: "0400".to_string(),
+            cache: false,
+            required: true,
+            units: Vec::new(),
+        }],
+        templates: Vec::new(),
+    };
+    let values = BTreeMap::from([("TOKEN".to_string(), SecretBytes::from_utf8("user-secret"))]);
+
+    write_generation(&plan, &values, &[]).unwrap();
+
+    use std::os::unix::fs::MetadataExt;
+    let metadata = std::fs::metadata(runtime.join("current/secrets/TOKEN")).unwrap();
+    assert_eq!(metadata.uid(), unsafe { libc::geteuid() });
+    assert_eq!(metadata.gid(), unsafe { libc::getegid() });
+    assert_eq!(metadata.mode() & 0o777, 0o400);
+}

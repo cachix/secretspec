@@ -26,13 +26,13 @@ pub(super) enum NixosAction {
         #[arg(long, value_name = "FILE")]
         systemd_creds: Option<PathBuf>,
     },
-    /// Resolve the installed NixOS plan into runtime files (0.22+)
+    /// Resolve the installed Nix plan into runtime files (0.22+)
     ///
-    /// This is the same operation the NixOS module runs at boot and from its
-    /// timer. It uses the encrypted last-known-good cache when a provider is
-    /// unreachable.
+    /// This is the same operation the NixOS, Home Manager, and nix-darwin
+    /// modules run during activation. It can use the encrypted last-known-good
+    /// cache when a provider is unreachable.
     Refresh {
-        /// Value-free plan installed by the NixOS module
+        /// Value-free plan installed by a Nix module
         #[arg(long, value_name = "FILE", default_value = nixos::DEFAULT_PLAN)]
         plan: PathBuf,
         /// Resolve and report without writing or restarting anything
@@ -41,6 +41,9 @@ pub(super) enum NixosAction {
         /// Write files but do not restart consumer units
         #[arg(long)]
         no_restart: bool,
+        /// Do not re-exec through sudo; for user-level integrations
+        #[arg(long)]
+        no_elevate: bool,
     },
     /// Run a command with the installed plan's credentials and provider tools (0.22+)
     ///
@@ -86,17 +89,24 @@ pub(super) fn run(
             plan,
             check,
             no_restart,
+            no_elevate,
         } => {
-            let report =
-                nixos::refresh(&plan, check, no_restart, reason.as_deref(), caller.as_ref())
-                    .into_diagnostic()
-                    .wrap_err("Failed to refresh NixOS secrets")?;
+            let report = nixos::refresh(
+                &plan,
+                check,
+                no_restart,
+                no_elevate,
+                reason.as_deref(),
+                caller.as_ref(),
+            )
+            .into_diagnostic()
+            .wrap_err("Failed to refresh Nix secrets")?;
             print_refresh_report(&report, check);
             Ok(())
         }
         NixosAction::Exec { plan, command } => nixos::exec(&plan, &command, reason.as_deref())
             .into_diagnostic()
-            .wrap_err("Failed to run command with NixOS secrets"),
+            .wrap_err("Failed to run command with Nix secrets"),
     }
 }
 

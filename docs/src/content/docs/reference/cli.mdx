@@ -305,9 +305,9 @@ linked. Run this once on a fresh machine before the first
 
 <VersionCompatibility version="0.22" />
 
-Resolve the value-free plan installed by the NixOS module into
-`/run/secretspec`. This is the same operation used by the activation script and
-the optional timer.
+Resolve the value-free plan installed by the NixOS, Home Manager, or nix-darwin
+module into the configured runtime directory. This is the same operation used
+by platform activation.
 
 ```bash
 $ secretspec nixos refresh [--plan <FILE>] [--check] [--no-restart]
@@ -316,6 +316,7 @@ $ secretspec nixos refresh [--plan <FILE>] [--check] [--no-restart]
 - `--plan` defaults to `/etc/secretspec/plan.json`.
 - `--check` resolves and reports without writing or restarting anything.
 - `--no-restart` writes the new generation without restarting consumer units.
+- `--no-elevate` skips the `sudo` re-exec; Home Manager uses it for user-level refreshes.
 
 If a provider is unreachable, the command uses the encrypted last-known-good
 cache. The plan contains names, paths, modes, and template placeholders only;

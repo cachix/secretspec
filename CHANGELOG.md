@@ -26,7 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PATH`, so provider operations use the same environment as the service
   without exporting tokens globally.
 
+- Home Manager and nix-darwin modules (0.22+) expose the same
+  `services.secretspec` options as the NixOS module. Home Manager refreshes as
+  the invoking user under `~/.local/state/secretspec`; nix-darwin refreshes as
+  root under `/run/secretspec`. Both default secrets to mode `0400`, avoid the
+  systemd-only encrypted cache, and leave unit restarting to the platform.
+  `secretspec nixos refresh --no-elevate` supports user-level refreshes without
+  a `sudo` re-exec.
+
 - NixOS integration behavior (0.22+):
+  - Secret names and `required` flags are read from the selected manifest
+    profile, including store-backed `extends` parents.
   - `nixos link` prompts once per sealed credential item, even when several
     provider aliases reference the same `systemd-credential` item.
   - `nixos refresh` reports that `nixos-rebuild switch` installs a missing
@@ -41,10 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `nix-daemon` is a weak dependent of `secretspec.service`, so a provider
     failure does not leave the machine without working Nix.
 
-- The flake package exposes a `buildFeatures` argument (0.22+) so deployments
-  can compile only the providers they use. The default is CLI-only and does not
-  choose a provider; for example,
-  `secretspec.packages.${system}.default.override { buildFeatures = [ "cli" "sops" "openbao" ]; }`.
+- `services.secretspec.buildFeatures` (0.22+) applies `package.override` for
+  the flake package, so hosts select provider features with one list. The flake
+  package remains CLI-only by default; for example,
+  `buildFeatures = [ "cli" "sops" "openbao" ];`.
 
 - The NixOS integration creates `/var/lib/secretspec` with mode 0755 so setup
   tools can read the non-secret provider alias file. The credentials and cache

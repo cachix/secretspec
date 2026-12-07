@@ -1,5 +1,6 @@
-//! NixOS integration: link host-sealed provider credentials and provision
-//! runtime secret files from a value-free deployment plan.
+//! Nix integration (NixOS, Home Manager, and nix-darwin): link host-sealed
+//! provider credentials and provision runtime secret files from a value-free
+//! deployment plan.
 //!
 //! Nix evaluation only sees secret names, paths, and template placeholders.
 //! Values are resolved by an explicit `refresh` on the target and written to a
@@ -8,7 +9,7 @@
 //! provider is unreachable.
 //!
 //! This module is Linux-oriented. The public entry points return an actionable
-//! error instead of panicking on platforms without the NixOS primitives.
+//! error instead of panicking on platforms without the Unix primitives.
 
 use crate::{CallerContext, Result, SecretSpecError, Secrets};
 use serde::{Deserialize, Serialize};
@@ -31,7 +32,7 @@ const DEFAULT_MODE: &str = "0400";
 const DEFAULT_OWNER: &str = "root";
 const DEFAULT_GROUP: &str = "root";
 
-/// A value-free deployment plan emitted by the NixOS module.
+/// A value-free deployment plan emitted by the Nix modules.
 ///
 /// The JSON document is safe to keep in the Nix store: it contains names,
 /// paths, modes, and template text, but never a resolved value.
@@ -160,15 +161,12 @@ impl Plan {
                 String::new()
             };
             SecretSpecError::ProviderOperationFailed(format!(
-                "cannot read NixOS plan '{}': {error}{hint}",
+                "cannot read Nix plan '{}': {error}{hint}",
                 path.display()
             ))
         })?;
         let plan: Self = serde_json::from_slice(&bytes).map_err(|error| {
-            SecretSpecError::InvalidSpec(format!(
-                "invalid NixOS plan '{}': {error}",
-                path.display()
-            ))
+            SecretSpecError::InvalidSpec(format!("invalid Nix plan '{}': {error}", path.display()))
         })?;
         plan.validate()?;
         Ok(plan)
@@ -177,13 +175,13 @@ impl Plan {
     fn validate(&self) -> Result<()> {
         if self.schema != PLAN_SCHEMA {
             return Err(SecretSpecError::InvalidSpec(format!(
-                "unsupported NixOS plan schema {} (expected {PLAN_SCHEMA})",
+                "unsupported Nix plan schema {} (expected {PLAN_SCHEMA})",
                 self.schema
             )));
         }
         if self.profile.trim().is_empty() {
             return Err(SecretSpecError::InvalidSpec(
-                "NixOS plan profile cannot be empty".to_string(),
+                "Nix plan profile cannot be empty".to_string(),
             ));
         }
         for (label, path) in [
@@ -194,7 +192,7 @@ impl Plan {
         ] {
             if !path.is_absolute() {
                 return Err(SecretSpecError::InvalidSpec(format!(
-                    "NixOS plan {label} must be absolute, got '{}'",
+                    "Nix plan {label} must be absolute, got '{}'",
                     path.display()
                 )));
             }
@@ -203,7 +201,7 @@ impl Plan {
             && !path.is_absolute()
         {
             return Err(SecretSpecError::InvalidSpec(format!(
-                "NixOS plan systemd_creds must be absolute, got '{}'",
+                "Nix plan systemd_creds must be absolute, got '{}'",
                 path.display()
             )));
         }
@@ -211,7 +209,7 @@ impl Plan {
             && !path.is_absolute()
         {
             return Err(SecretSpecError::InvalidSpec(format!(
-                "NixOS plan systemctl must be absolute, got '{}'",
+                "Nix plan systemctl must be absolute, got '{}'",
                 path.display()
             )));
         }
@@ -221,7 +219,7 @@ impl Plan {
             validate_name("secret", &secret.name)?;
             if !names.insert(secret.name.as_str()) {
                 return Err(SecretSpecError::InvalidSpec(format!(
-                    "duplicate NixOS secret '{}'",
+                    "duplicate Nix secret '{}'",
                     secret.name
                 )));
             }
@@ -232,7 +230,7 @@ impl Plan {
             validate_name("template", &template.name)?;
             if !names.insert(template.name.as_str()) {
                 return Err(SecretSpecError::InvalidSpec(format!(
-                    "duplicate NixOS secret or template '{}'",
+                    "duplicate Nix secret or template '{}'",
                     template.name
                 )));
             }
@@ -323,10 +321,13 @@ pub fn refresh(
     plan_path: &Path,
     check: bool,
     no_restart: bool,
+    no_elevate: bool,
     reason: Option<&str>,
     caller: Option<&CallerContext>,
 ) -> Result<RefreshReport> {
-    ensure_root()?;
+    if !no_elevate {
+        ensure_root()?;
+    }
     let plan = Plan::load(plan_path)?;
     platform::refresh(&plan, check, no_restart, reason, caller)
 }
@@ -382,7 +383,7 @@ pub fn ensure_root() -> Result<()> {
 #[cfg(not(unix))]
 fn unsupported() -> SecretSpecError {
     SecretSpecError::ProviderOperationFailed(
-        "the NixOS integration is only available on Unix systems".to_string(),
+        "the Nix integration is only available on Unix systems".to_string(),
     )
 }
 

@@ -54,6 +54,9 @@ pub struct Plan {
     /// Absolute path to `systemctl`, when the module knows it.
     #[serde(default)]
     pub systemctl: Option<PathBuf>,
+    /// Platform-specific command that receives changed unit names on argv.
+    #[serde(default)]
+    pub restart_command: Option<PathBuf>,
     /// Extra `bin` directories for provider CLIs such as `bws`.
     #[serde(default)]
     pub path: String,
@@ -210,6 +213,14 @@ impl Plan {
         {
             return Err(SecretSpecError::InvalidSpec(format!(
                 "Nix plan systemctl must be absolute, got '{}'",
+                path.display()
+            )));
+        }
+        if let Some(path) = &self.restart_command
+            && !path.is_absolute()
+        {
+            return Err(SecretSpecError::InvalidSpec(format!(
+                "Nix plan restart_command must be absolute, got '{}'",
                 path.display()
             )));
         }

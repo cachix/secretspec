@@ -47,14 +47,14 @@ in
 
   options.services.secretspec = {
     refreshInterval = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
+      type = lib.types.nullOr lib.types.int;
       default = null;
       description = ''
-        Optional systemd timer interval for background refreshes, such as
-        `"6h"`. The initial refresh still runs at activation (or from the
-        systemd oneshot when `useSystemdActivation` is enabled).
+        Optional background refresh interval in seconds. The initial refresh
+        still runs at activation (or from the systemd oneshot when
+        `useSystemdActivation` is enabled).
       '';
-      example = "6h";
+      example = 21600;
     };
 
     useSystemdActivation = lib.mkOption {
@@ -174,7 +174,7 @@ in
       timerConfig = {
         Unit = "secretspec.service";
         OnBootSec = "5m";
-        OnUnitActiveSec = cfg.refreshInterval;
+        OnUnitActiveSec = "${toString cfg.refreshInterval}s";
       };
     };
   };

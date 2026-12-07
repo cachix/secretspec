@@ -45,6 +45,7 @@ fn plan_rejects_duplicate_names() {
         credentials_dir: PathBuf::from("/var/lib/secretspec/credentials"),
         systemd_creds: None,
         systemctl: None,
+        restart_command: None,
         path: String::new(),
         restart_units: true,
         secrets: vec![PlanSecret {
@@ -82,6 +83,7 @@ fn nixos_exec_passes_plan_environment_and_reason_to_child() {
         credentials_dir: temp.path().join("credentials"),
         systemd_creds: None,
         systemctl: None,
+        restart_command: None,
         path: String::new(),
         restart_units: false,
         secrets: Vec::new(),
@@ -135,6 +137,7 @@ esac
         credentials_dir: store,
         systemd_creds: Some(fake_creds),
         systemctl: None,
+        restart_command: None,
         path: String::new(),
         restart_units: false,
         secrets: Vec::new(),
@@ -399,6 +402,7 @@ esac
         credentials_dir: temp.path().join("credentials"),
         systemd_creds: Some(fake_creds),
         systemctl: Some(fake_systemctl),
+        restart_command: None,
         path: String::new(),
         restart_units: true,
         secrets: vec![PlanSecret {
@@ -418,6 +422,75 @@ esac
     assert_eq!(
         std::fs::read_to_string(runtime.join("restart-observed")).unwrap(),
         "new-value"
+    );
+}
+
+#[test]
+fn restart_command_receives_changed_unit_names() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("run");
+    let manifest = temp.path().join("secretspec.toml");
+    let marker = temp.path().join("restarted");
+    let restart = temp.path().join("restart-units");
+    std::fs::write(
+        &manifest,
+        r#"[project]
+name = "restart-command-test"
+revision = "1.0"
+require_reason = false
+
+[providers]
+env = "env://"
+
+[profiles.default]
+RESTART_COMMAND_SECRET = { description = "test", providers = ["env"] }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &restart,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&restart, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let uid = unsafe { libc::geteuid() };
+    let gid = unsafe { libc::getegid() };
+    let plan = Plan {
+        schema: PLAN_SCHEMA,
+        manifest,
+        profile: "default".to_string(),
+        runtime_dir: runtime,
+        cache_dir: temp.path().join("cache"),
+        credentials_dir: temp.path().join("credentials"),
+        systemd_creds: None,
+        systemctl: None,
+        restart_command: Some(restart),
+        path: String::new(),
+        restart_units: true,
+        secrets: vec![PlanSecret {
+            name: "RESTART_COMMAND_SECRET".to_string(),
+            owner: uid.to_string(),
+            group: gid.to_string(),
+            mode: "0400".to_string(),
+            cache: false,
+            required: true,
+            units: vec!["com.example.secrets".to_string()],
+        }],
+        templates: Vec::new(),
+    };
+    unsafe { std::env::set_var("RESTART_COMMAND_SECRET", "value") };
+    let report = refresh(&plan, false, false, None, None).unwrap();
+    assert_eq!(
+        report.restarted_units,
+        vec!["com.example.secrets".to_string()]
+    );
+    assert_eq!(
+        std::fs::read_to_string(marker).unwrap(),
+        "com.example.secrets\n"
     );
 }
 
@@ -468,6 +541,7 @@ esac
         credentials_dir: credentials,
         systemd_creds: Some(fake_creds),
         systemctl: None,
+        restart_command: None,
         path: String::new(),
         restart_units: false,
         secrets: vec![PlanSecret {
@@ -524,6 +598,7 @@ fn generation_base_directory_is_traversable_by_consumers() {
         credentials_dir: temp.path().join("credentials"),
         systemd_creds: None,
         systemctl: None,
+        restart_command: None,
         path: String::new(),
         restart_units: false,
         secrets: Vec::new(),
@@ -588,6 +663,7 @@ fn optional_secret_ignores_unreadable_cache() {
         credentials_dir: temp.path().join("credentials"),
         systemd_creds: Some(fake_creds),
         systemctl: None,
+        restart_command: None,
         path: String::new(),
         restart_units: false,
         secrets: Vec::new(),
@@ -621,6 +697,7 @@ fn empty_ownership_keeps_process_owner() {
         credentials_dir: temp.path().join("credentials"),
         systemd_creds: None,
         systemctl: None,
+        restart_command: None,
         path: String::new(),
         restart_units: false,
         secrets: vec![PlanSecret {

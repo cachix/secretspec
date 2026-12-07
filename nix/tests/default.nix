@@ -164,6 +164,7 @@ in
         '';
         profile = "default";
         useSystemdActivation = true;
+        refreshInterval = 3600;
         secrets.TOKEN = {
           cache = false;
           owner = "nobody";
@@ -200,6 +201,7 @@ in
       machine.succeed("sudo -u nobody cat /run/secretspec/current/secrets/TOKEN > /run/nobody.out")
       machine.succeed("test \"$(cat /run/nobody.out)\" = vm-secret")
       machine.succeed("test ! -e /run/secretspec/current/secrets/OPTIONAL")
+      machine.succeed("systemctl cat secretspec.timer >/dev/null")
       machine.succeed("test \"$(systemctl show secretspec.service --property=Result --value)\" = success")
     '';
   };

@@ -3,6 +3,7 @@
   lib,
   systemd_creds ? null,
   systemctl ? null,
+  restart_command ? null,
   restart_units ? cfg.restartUnits,
 }:
 
@@ -39,3 +40,4 @@
 }
 // lib.optionalAttrs (systemd_creds != null) { inherit systemd_creds; }
 // lib.optionalAttrs (systemctl != null) { inherit systemctl; }
+// lib.optionalAttrs (restart_command != null) { inherit restart_command; }

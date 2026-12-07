@@ -52,6 +52,7 @@ nixosTest {
             buildFeatures = [ "cli" ];
             manifest = manifest;
             profile = "default";
+            refreshInterval = 3600;
             templates.config = {
               content = "token=@secretspec:TOKEN@";
             };
@@ -72,6 +73,7 @@ nixosTest {
     machine.succeed("test \"$(sudo -u alice cat /home/alice/.local/state/secretspec/current/templates/config)\" = token=hm-secret")
     machine.succeed("test \"$(stat -c %a /home/alice/.local/state/secretspec/current/secrets/TOKEN)\" = 400")
     machine.succeed("test \"$(stat -c %U /home/alice/.local/state/secretspec/current/secrets/TOKEN)\" = alice")
+    machine.succeed("test -e /home/alice/.config/systemd/user/secretspec-refresh.timer")
     machine.succeed("test ! -e /home/alice/.local/state/secretspec/current/secrets/OPTIONAL")
     machine.fail("sudo -u bob cat /home/alice/.local/state/secretspec/current/secrets/TOKEN")
   '';

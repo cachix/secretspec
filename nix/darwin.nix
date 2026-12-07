@@ -8,8 +8,15 @@
 let
   cfg = config.services.secretspec;
 
+  restartCommand = pkgs.writeShellScript "secretspec-restart-units" ''
+    for unit in "$@"; do
+      /bin/launchctl kickstart -k "system/$unit"
+    done
+  '';
+
   plan = import ./plan.nix {
     inherit cfg lib;
+    restart_command = toString restartCommand;
   };
 
   planFile = pkgs.writeText "secretspec-darwin-plan.json" (builtins.toJSON plan);
@@ -20,7 +27,6 @@ let
     "refresh"
     "--plan"
     (toString planFile)
-    "--no-restart"
     "--caller"
     "secretspec-darwin"
     "--caller-operation"
@@ -31,14 +37,19 @@ let
     cfg.reason
   ];
   refreshCommand = lib.escapeShellArgs refreshArgs;
-
-  units = lib.unique (
-    lib.concatMap (secret: secret.units) (lib.attrValues cfg.secrets)
-    ++ lib.concatMap (template: template.units) (lib.attrValues cfg.templates)
-  );
 in
 {
   imports = [ ./options.nix ];
+
+  options.services.secretspec.refreshInterval = lib.mkOption {
+    type = lib.types.nullOr lib.types.int;
+    default = null;
+    description = ''
+      Optional background refresh interval in seconds, implemented with a
+      launchd daemon.
+    '';
+    example = 21600;
+  };
 
   config = lib.mkIf cfg.enable {
     # nix-darwin activation runs as root. The refresh process therefore owns
@@ -49,7 +60,7 @@ in
     services.secretspec.defaultOwner = lib.mkDefault "root";
     services.secretspec.defaultGroup = lib.mkDefault "wheel";
     services.secretspec.defaultCache = lib.mkDefault false;
-    services.secretspec.restartUnits = lib.mkDefault false;
+    services.secretspec.restartUnits = lib.mkDefault true;
 
     environment.systemPackages = [ cfg.effectivePackage ];
     environment.etc."secretspec/plan.json".source = planFile;
@@ -68,11 +79,16 @@ in
       ${refreshCommand}
     '';
 
+    launchd.daemons.secretspec-refresh = lib.mkIf (cfg.refreshInterval != null) {
+      command = refreshCommand;
+      serviceConfig = {
+        RunAtLoad = false;
+        StartInterval = cfg.refreshInterval;
+      };
+    };
+
     warnings =
-      lib.optional (units != [ ])
-        "services.secretspec: nix-darwin does not restart units after refresh. Restart the listed launchd jobs manually."
-      ++
-        lib.optional (lib.any (secret: secret.cache) (lib.attrValues cfg.secrets))
-          "services.secretspec: encrypted cache requires systemd-creds, which is unavailable on nix-darwin; set `secrets.<name>.cache = false`.";
+      lib.optional (lib.any (secret: secret.cache) (lib.attrValues cfg.secrets))
+        "services.secretspec: encrypted cache requires systemd-creds, which is unavailable on nix-darwin; set `secrets.<name>.cache = false`.";
   };
 }

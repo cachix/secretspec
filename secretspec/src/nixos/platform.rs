@@ -140,10 +140,7 @@ pub(super) fn refresh(
                     .flat_map(|template| template.units.iter().cloned()),
             )
             .collect();
-        report.restarted_units = restart_units(
-            plan.systemctl.as_deref().unwrap_or(Path::new("systemctl")),
-            &units,
-        );
+        report.restarted_units = restart_units(plan, &units);
     }
     Ok(report)
 }
@@ -825,26 +822,35 @@ fn cstring(path: &Path) -> Result<CString> {
     })
 }
 
-fn restart_units(systemctl: &Path, units: &BTreeSet<String>) -> Vec<String> {
+fn restart_units(plan: &Plan, units: &BTreeSet<String>) -> Vec<String> {
     if units.is_empty() {
         return Vec::new();
     }
-    let mut command = Command::new(systemctl);
-    command.args(["try-restart", "--no-block"]);
+
+    let (program, args) = if let Some(command) = &plan.restart_command {
+        (command.as_path(), Vec::new())
+    } else if let Some(systemctl) = &plan.systemctl {
+        (systemctl.as_path(), vec!["try-restart", "--no-block"])
+    } else {
+        return Vec::new();
+    };
+
+    let mut command = Command::new(program);
+    command.args(args);
     command.args(units);
     match command.status() {
         Ok(status) if status.success() => units.iter().cloned().collect(),
         Ok(status) => {
             eprintln!(
-                "secretspec: warning: '{}' try-restart exited with {status}",
-                systemctl.display()
+                "secretspec: warning: '{}' restart command exited with {status}",
+                program.display()
             );
             Vec::new()
         }
         Err(error) => {
             eprintln!(
                 "secretspec: warning: could not run '{}': {error}",
-                systemctl.display()
+                program.display()
             );
             Vec::new()
         }

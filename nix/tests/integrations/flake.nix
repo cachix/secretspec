@@ -57,6 +57,7 @@
                 TOKEN = { description = "test token", providers = ["test-env"] }
               '';
               profile = "default";
+              refreshInterval = 3600;
               templates.config = {
                 content = "token=@secretspec:TOKEN@";
               };
@@ -78,7 +79,7 @@
           ${pkgs.jq}/bin/jq -e '
             .schema == 1
             and .runtime_dir == "/run/secretspec"
-            and .restart_units == false
+            and .restart_units == true
             and (.systemd_creds == null)
             and (.systemctl == null)
             and .secrets[0].name == "TOKEN"
@@ -88,8 +89,8 @@
             and .templates[0].name == "config"
           ' ${pkgs.writeText "secretspec-darwin-plan.json" (builtins.unsafeDiscardStringContext (builtins.toJSON darwinPlan))} >/dev/null
           ${pkgs.gnugrep}/bin/grep -q 'secretspec nixos refresh' ${pkgs.writeText "secretspec-darwin-activation" (builtins.unsafeDiscardStringContext darwinActivation)}
-          ${pkgs.gnugrep}/bin/grep -q -- '--no-restart' ${pkgs.writeText "secretspec-darwin-activation" (builtins.unsafeDiscardStringContext darwinActivation)}
           ${pkgs.gnugrep}/bin/grep -q 'secretspec-darwin-plan.json' ${pkgs.writeText "secretspec-darwin-activation" (builtins.unsafeDiscardStringContext darwinActivation)}
+          ${pkgs.gnugrep}/bin/grep -q 'secretspec-refresh' ${pkgs.writeText "secretspec-darwin-daemons.json" (builtins.toJSON (builtins.attrNames darwinTest.config.launchd.daemons))}
           touch $out
         '';
     in

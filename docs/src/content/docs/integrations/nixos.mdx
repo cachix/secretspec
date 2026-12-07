@@ -157,10 +157,13 @@ Home Manager refresh runs as the invoking user, so it does not use `sudo`,
 user's XDG state directory (`~/.local/state/secretspec` by default), default to
 the user's ownership and mode `0400`, and refresh on `home-manager switch` (or
 the Home Manager activation service when Home Manager is used as a NixOS
-module). Provider credentials must come
-from the user's environment, keychain, or provider CLI login. Set
-`secrets.<name>.cache = false`; the module does that by default. Unit
-restarting is not performed by this module.
+module). Provider credentials must come from the user's environment, keychain,
+or provider CLI login. Set `secrets.<name>.cache = false`; the module does that
+by default.
+
+Set `refreshInterval = 21600;` to install a systemd user timer on Linux or a
+launchd agent on Darwin. Changed `units` are restarted with `systemctl --user`
+on Linux or `gui/<uid>/<label>` launchd jobs on Darwin.
 
 ### nix-darwin
 
@@ -199,9 +202,10 @@ nix-darwin activation runs as root. It installs the plan at
 secrets to `root:wheel` mode `0400`. The encrypted cache and `systemd-creds` are
 Linux-only, and `nixos link` is NixOS-only, so `cache` defaults to `false`;
 provider credentials must come from the root environment, the macOS Keychain,
-or the provider CLI. Unit restarts are not performed; restart launchd jobs
-manually after a refresh. The installed-plan refresh command is still named
-`secretspec nixos refresh` for compatibility.
+or the provider CLI. Set `refreshInterval = 21600;` to install a launchd
+daemon. Changed `units` are restarted as `system/<label>` launchd jobs. The
+installed-plan refresh command is still named `secretspec nixos refresh` for
+compatibility.
 
 ## Bootstrap a host
 
@@ -250,8 +254,9 @@ run the same binary version that the configuration pins.
 ## Configuration
 
 The same core options are available from the NixOS, Home Manager, and
-nix-darwin modules. `refreshInterval` and `useSystemdActivation` are NixOS-only.
-The platform-specific defaults are described under [Installation](#installation).
+nix-darwin modules. `refreshInterval` is a number of seconds on every platform.
+`useSystemdActivation` is NixOS-only. The platform-specific defaults are
+described under [Installation](#installation).
 
 ```nix
 services.secretspec = {
@@ -262,8 +267,8 @@ services.secretspec = {
   # Add provider CLI packages only when the selected provider needs one.
   extraPackages = [ ];
 
-  # NixOS only: optional background refresh; initial refresh runs at activation.
-  refreshInterval = "6h";
+  # Optional background refresh interval in seconds.
+  refreshInterval = 21600;
 };
 ```
 
@@ -524,11 +529,9 @@ directory for the refresh process.
   a wrapper such as `secretspec run` for evaluation-time tools.
 - `neededForUsers` and initrd secrets are not handled; those still need a
   separate early-boot mechanism.
-- The Home Manager module refreshes on `home-manager switch` and does not
-  provide a background timer or restart consumer units. The nix-darwin module
-  refreshes during activation and does not restart launchd jobs. Neither
-  provides the encrypted offline cache, so required secrets must be reachable
-  during activation.
+- Home Manager and nix-darwin do not provide an encrypted offline cache, so
+  required secrets must be reachable during activation. Both support optional
+  background refresh timers and consumer restarts.
 - Store-backed `extends` chains are followed. Relative `extends` and provider
   paths that resolve outside the store are not read during evaluation; list
   those secret names explicitly.

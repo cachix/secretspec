@@ -29,10 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Home Manager and nix-darwin modules (0.22+) expose the same
   `services.secretspec` options as the NixOS module. Home Manager refreshes as
   the invoking user under `~/.local/state/secretspec`; nix-darwin refreshes as
-  root under `/run/secretspec`. Both default secrets to mode `0400`, avoid the
-  systemd-only encrypted cache, and leave unit restarting to the platform.
-  `secretspec nixos refresh --no-elevate` supports user-level refreshes without
-  a `sudo` re-exec.
+  root under `/run/secretspec`. Both default secrets to mode `0400`, support
+  optional background refresh timers and consumer restarts, and avoid the
+  systemd-only encrypted cache. `secretspec nixos refresh --no-elevate`
+  supports user-level refreshes without a `sudo` re-exec.
 
 - NixOS integration behavior (0.22+):
   - Secret names and `required` flags are read from the selected manifest

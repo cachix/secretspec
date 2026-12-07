@@ -296,9 +296,11 @@ in
                 type = lib.types.listOf lib.types.str;
                 default = [ ];
                 description = ''
-                  Full unit names restarted when this secret changes. In
-                  systemd activation mode they are also ordered after
-                  `secretspec.service`.
+                  Full unit names restarted when this secret changes. On
+                  systemd platforms these are systemd unit names; on
+                  nix-darwin and Home Manager on Darwin they are launchd job
+                  labels. In NixOS systemd activation mode they are also ordered
+                  after `secretspec.service`.
                 '';
               };
             };

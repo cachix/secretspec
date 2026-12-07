@@ -8,6 +8,8 @@
 let
   cfg = config.services.secretspec;
 
+  tomlFormat = pkgs.formats.toml { };
+
   manifestProfileSecrets =
     data:
     let
@@ -84,7 +86,7 @@ let
         in
         parentSecrets // manifestProfileSecrets data;
 
-  manifestSecrets = readManifestSecrets cfg.manifest [ ];
+  manifestSecrets = readManifestSecrets cfg.manifestPath [ ];
 in
 {
   options.services.secretspec = {
@@ -130,13 +132,41 @@ in
     };
 
     manifest = lib.mkOption {
-      type = lib.types.path;
+      type = lib.types.nullOr lib.types.path;
+      default = null;
       description = ''
         Path to the value-free `secretspec.toml` declaring the secrets.
         The manifest is copied to the Nix store, so it must not contain secret
-        values or credentials.
+        values or credentials. Set `settings` instead to define the manifest in
+        Nix.
       '';
       example = lib.literalExpression "./secretspec.toml";
+    };
+
+    settings = lib.mkOption {
+      type = lib.types.nullOr lib.types.attrs;
+      default = null;
+      description = ''
+        A value-free SecretSpec manifest expressed as a Nix attribute set. It is
+        generated as `secretspec.toml` in the Nix store with
+        `pkgs.formats.toml`, so it is never written into the user's
+        configuration directory. Set `manifest` instead to use a checked-in
+        file.
+      '';
+    };
+
+    manifestPath = lib.mkOption {
+      type = lib.types.path;
+      readOnly = true;
+      internal = true;
+      description = "Manifest path used by the generated plan.";
+      default =
+        if cfg.manifest != null then
+          cfg.manifest
+        else if cfg.settings != null then
+          tomlFormat.generate "secretspec.toml" cfg.settings
+        else
+          throw "services.secretspec: set either manifest or settings";
     };
 
     profile = lib.mkOption {
@@ -389,6 +419,14 @@ in
     );
 
     assertions = [
+      {
+        assertion = !(cfg.manifest != null && cfg.settings != null);
+        message = "services.secretspec: set only one of manifest or settings";
+      }
+      {
+        assertion = !cfg.enable || cfg.manifest != null || cfg.settings != null;
+        message = "services.secretspec: set manifest or settings when the module is enabled";
+      }
       {
         assertion = builtins.match "[A-Za-z_][A-Za-z0-9_]*" cfg.profile != null;
         message = "services.secretspec.profile must be a simple profile name";

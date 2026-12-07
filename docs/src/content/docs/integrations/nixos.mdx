@@ -272,12 +272,41 @@ services.secretspec = {
 };
 ```
 
-The service always reads secret names and their `required` flags from
-`secretspec.toml`. Per-secret overrides such as `owner`, `group`, `mode`, and
-`units` are optional; they do not need to repeat the secret list. `required`
-can still be overridden explicitly. Store-backed `extends` chains are followed.
-Parents outside the Nix store are not read during evaluation, so their names
-still need explicit entries.
+### Nix-defined manifest
+
+Instead of a checked-in `secretspec.toml`, set `settings` to a value-free Nix
+attribute set. The module generates the TOML in the Nix store with
+`pkgs.formats.toml`; it does not write a `secretspec.toml` into the user's
+configuration directory.
+
+```nix
+services.secretspec = {
+  enable = true;
+  settings = {
+    project = {
+      name = "myhost";
+      revision = "1.0";
+    };
+    providers = {
+      storage = "openbao://vault.example.com/secret";
+    };
+    profiles.default.DATABASE_PASSWORD = {
+      description = "Database password";
+      providers = [ "storage" ];
+    };
+  };
+};
+```
+
+`manifest` and `settings` are mutually exclusive. Keep secret values out of
+both; `settings` is still copied to the Nix store.
+
+The service always reads secret names and their `required` flags from the
+manifest. Per-secret overrides such as `owner`, `group`, `mode`, and `units`
+are optional; they do not need to repeat the secret list. `required` can still
+be overridden explicitly. Store-backed `extends` chains are followed. Parents
+outside the Nix store are not read during evaluation, so their names still
+need explicit entries.
 
 The whole `secrets` block is optional. Use it only when a secret needs
 different behavior from the defaults:

@@ -9,7 +9,7 @@
 
 {
   schema = 1;
-  manifest = toString cfg.manifest;
+  manifest = toString cfg.manifestPath;
   profile = cfg.profile;
   runtime_dir = cfg.runtimeDir;
   cache_dir = cfg.cacheDir;

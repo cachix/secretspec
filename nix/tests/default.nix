@@ -4,6 +4,7 @@
 #   nix-build nix/tests -A systemd-creds
 #   nix-build nix/tests -A module-activation
 #   nix-build nix/tests -A module-refresh
+#   nix-build nix/tests -A module-settings
 #   nix-build nix/tests -A module-extends
 #
 # These are NixOS VM tests and can run on non-NixOS Linux hosts. The
@@ -203,6 +204,53 @@ in
       machine.succeed("test ! -e /run/secretspec/current/secrets/OPTIONAL")
       machine.succeed("systemctl cat secretspec.timer >/dev/null")
       machine.succeed("test \"$(systemctl show secretspec.service --property=Result --value)\" = success")
+    '';
+  };
+
+  # The manifest can be built from a value-free Nix attribute set.
+  module-settings = nixosTest {
+    name = "secretspec-module-settings";
+    nodes.machine = { pkgs, ... }: {
+      imports = [ ../../nix/nixos.nix ];
+      system.stateVersion = "26.05";
+
+      services.secretspec = {
+        enable = true;
+        package = secretspecPackage;
+        useSystemdActivation = true;
+        settings = {
+          project = {
+            name = "nixos-settings-test";
+            revision = "1.0";
+            require_reason = false;
+          };
+          providers = {
+            test-env = "env://";
+          };
+          profiles.default.TOKEN = {
+            description = "settings token";
+            providers = [ "test-env" ];
+          };
+        };
+      };
+
+      systemd.services.secretspec.environment.TOKEN = "settings-secret";
+
+      systemd.services.consumer = {
+        wantedBy = [ "multi-user.target" ];
+        after = [ "secretspec.service" ];
+        requires = [ "secretspec.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${pkgs.bash}/bin/bash -c 'cat /run/secretspec/current/secrets/TOKEN > /run/secret.out'";
+        };
+      };
+    };
+    testScript = ''
+      machine.wait_for_unit("consumer.service")
+      machine.succeed("test \"$(cat /run/secret.out)\" = settings-secret")
+      machine.succeed("test \"$(stat -c %a /run/secretspec/current/secrets/TOKEN)\" = 400")
     '';
   };
 

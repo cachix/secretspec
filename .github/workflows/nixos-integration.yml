@@ -70,6 +70,9 @@ jobs:
       - name: Module refresh with the real CLI
         run: nix build .#checks.x86_64-linux.nixos-module-refresh --no-link --max-jobs 2 -L
 
+      - name: Module with a Nix-defined manifest
+        run: nix build .#checks.x86_64-linux.nixos-module-settings --no-link --max-jobs 2 -L
+
       - name: Module with an extended manifest
         run: nix build .#checks.x86_64-linux.nixos-module-extends --no-link --max-jobs 2 -L
 

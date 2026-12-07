@@ -66,6 +66,7 @@
           nixos-systemd-creds = tests.systemd-creds;
           nixos-module-activation = tests.module-activation;
           nixos-module-refresh = tests.module-refresh;
+          nixos-module-settings = tests.module-settings;
           nixos-module-extends = tests.module-extends;
         }
       );

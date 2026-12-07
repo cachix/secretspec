@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `nix-daemon` is a weak dependent of `secretspec.service`, so a provider
     failure does not leave the machine without working Nix.
 
+- The Nix integration modules (0.22+) accept a value-free `services.secretspec.settings` attribute set. The manifest is generated as `secretspec.toml` in the Nix store with `pkgs.formats.toml`, so a checked-in manifest is optional and no file is written into the user's configuration directory.
+
 - `services.secretspec.buildFeatures` (0.22+) applies `package.override` for
   the flake package, so hosts select provider features with one list. The flake
   package remains CLI-only by default; for example,

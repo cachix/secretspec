@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.22.0] - 2026-12-08
+
+SecretSpec 0.22 automatically redacts secrets from command output and improves cleanup for secret files. The release also includes provider security fixes, an Elixir SDK, and versioned container images.
 
 ### Added
 
@@ -126,6 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a compatible SecretSpec executable.
 
 ### Fixed
+
+- On Windows, file secrets work when the system temporary directory has shared
+  permissions. SecretSpec creates its secret-file directory with private access.
 
 - Malformed dotenv files and age-decrypted dotenv content no longer expose
   secret-bearing source text in provider warnings or error diagnostics.

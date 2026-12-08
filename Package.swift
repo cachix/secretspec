@@ -7,7 +7,7 @@ import PackageDescription
 // scripts/sync-sdk-versions.sh. Release preparation replaces the checksum
 // after building the versioned XCFramework; see RELEASE.md.
 let secretSpecBinaryVersion = "0.22.0"
-let secretSpecBinaryChecksum = "5bf678226fe6a546a2a57d2901d3219fae8ddd5d3c0e5a8f62b13701f9e6d420"
+let secretSpecBinaryChecksum = "a484ee19d3cba2df4ebad66404fb4352818ec7abcd1e3a21ef1bce2af4abcb21"
 
 let localBinaryPath = "secretspec-swift/Artifacts/CSecretSpec.xcframework"
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

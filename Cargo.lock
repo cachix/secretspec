@@ -4249,7 +4249,7 @@ dependencies = [
 
 [[package]]
 name = "libsecretspec"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "secretspec",
  "serde_json",
@@ -6250,7 +6250,7 @@ dependencies = [
 
 [[package]]
 name = "secretspec"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "age",
  "anstyle-parse",
@@ -6334,7 +6334,7 @@ dependencies = [
 
 [[package]]
 name = "secretspec-derive"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "http 1.4.0",
  "insta",
@@ -6350,7 +6350,7 @@ dependencies = [
 
 [[package]]
 name = "secretspec-ipc"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "async-trait",
  "jsonschema",
@@ -6366,7 +6366,7 @@ dependencies = [
 
 [[package]]
 name = "secretspec-ipc-conformance"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "async-trait",
  "cc",
@@ -6383,7 +6383,7 @@ dependencies = [
 
 [[package]]
 name = "secretspec-node-native"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "napi",
  "napi-build",
@@ -6393,7 +6393,7 @@ dependencies = [
 
 [[package]]
 name = "secretspec-php-native"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "ext-php-rs",
  "secretspec",
@@ -6401,7 +6401,7 @@ dependencies = [
 
 [[package]]
 name = "secretspec-py-native"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "pyo3",
  "secretspec",

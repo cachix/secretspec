@@ -129,6 +129,9 @@ SecretSpec 0.22 automatically redacts secrets from command output and improves c
 
 ### Fixed
 
+- On Windows, file secrets work when the system temporary directory has shared
+  permissions. SecretSpec creates its secret-file directory with private access.
+
 - Malformed dotenv files and age-decrypted dotenv content no longer expose
   secret-bearing source text in provider warnings or error diagnostics.
   In Rust, `SecretSpecError::Dotenv` now contains a sanitized message instead

@@ -254,7 +254,7 @@ fn private_windows_directory(root: &Path) -> io::Result<(PathBuf, std::fs::File)
     // Hold the checked directory open without delete sharing until the secret
     // file has been written, keeping it from being replaced in the meantime.
     let guard = std::fs::OpenOptions::new()
-        .access_mode(0)
+        .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(&directory)?;

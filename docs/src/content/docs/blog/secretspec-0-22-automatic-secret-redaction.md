@@ -1,10 +1,10 @@
 ---
 title: "SecretSpec 0.22: Automatic secret redaction"
 description: SecretSpec 0.22 redacts secrets in command output, improves cleanup for secret files, and fixes provider security issues.
-date: 2026-12-08
+date: 2026-12-09
 authors:
   - domen
-draft: true
+draft: false
 ---
 
 A debug print can put an API token in a CI log or a coding agent’s transcript.
@@ -43,6 +43,8 @@ file on Linux, macOS, and Windows. In 0.22, `secretspec check` deletes the
 decrypted files it creates on normal exit. `secretspec run` removes its files
 when the command finishes normally. If you get a path from `secretspec get`
 or `secretspec export`, your script is responsible for removing the file.
+On Windows, SecretSpec now creates its secret-file directory with private
+permissions even under a shared temporary directory.
 [File delivery reference](/reference/configuration/#as_path-option)
 
 SDK callers can explicitly release secret files in 0.22. We also published
@@ -50,7 +52,7 @@ SDK callers can explicitly release secret files in 0.22. We also published
 sealed memory files on Linux and RAM disks on macOS. On both platforms,
 the crate cleans up leased files when the process that owns them exits.
 On macOS, leases with the same owner can share RAM volumes.
-[`file-lease` crate documentation](https://docs.rs/file-lease/0.2.0/file_lease/) ·
+[`file-lease` crate documentation](https://docs.rs/file-lease/0.2.1/file_lease/) ·
 [Rust file lifetimes](/sdk/rust/#process-owned-file-lifetimes)
 
 ### Provider security
@@ -89,7 +91,9 @@ converts X.509 identities without an OpenSSL dependency.
 
 The Elixir SDK (0.22+) lets you read a named secret from your existing
 `secretspec.toml`. It requires Elixir 1.19 or later and uses the SecretSpec
-executable (0.21 or later) on `PATH`. [Elixir SDK setup](/sdk/elixir/#install)
+executable (0.21 or later) on `PATH`.
+[Elixir SDK setup](/sdk/elixir/#install) ·
+[Elixir package on Hex](https://hex.pm/packages/secretspec/0.22.0)
 
 ```elixir
 {:ok, %SecretSpec.Secret{value: database_url}} =
@@ -174,9 +178,9 @@ any external tools your provider calls. [Installation quick start](/quick-start/
 
 ## Upgrading
 
-Once 0.22.0 is available, use your usual installation method or run
-`cargo install --locked secretspec --version 0.22.0`. The shell installer
-also supports pinning to a release through its URL.
+Use your usual installation method or run
+`cargo install --locked secretspec --version 0.22.0`.
+[Version 0.22.0 shell installer](https://install.secretspec.dev/v0.22.0) ·
 [Installation quick start](/quick-start/#installation)
 
 If a script parses output from `secretspec run`, check how it handles

@@ -57,6 +57,8 @@ pub(crate) enum AuthMethod {
     AppRole,
     /// JWT/OIDC authentication using a role and a minted OIDC token.
     Jwt,
+    /// Kubernetes authentication using a pod ServiceAccount token and a role.
+    Kubernetes,
 }
 
 impl AuthMethod {
@@ -66,6 +68,7 @@ impl AuthMethod {
             Self::Token => None,
             Self::AppRole => Some("approle"),
             Self::Jwt => Some("jwt"),
+            Self::Kubernetes => Some("kubernetes"),
         }
     }
 }
@@ -153,6 +156,20 @@ impl Product {
         }
     }
 
+    fn kubernetes_role_envs(self) -> &'static [&'static str] {
+        match self {
+            Self::Vault => &["VAULT_K8S_ROLE"],
+            Self::OpenBao => &["BAO_K8S_ROLE", "VAULT_K8S_ROLE"],
+        }
+    }
+
+    fn kubernetes_token_file_envs(self) -> &'static [&'static str] {
+        match self {
+            Self::Vault => &["VAULT_K8S_TOKEN_FILE"],
+            Self::OpenBao => &["BAO_K8S_TOKEN_FILE", "VAULT_K8S_TOKEN_FILE"],
+        }
+    }
+
     fn jwt_audience_envs(self) -> &'static [&'static str] {
         match self {
             Self::Vault => &["VAULT_JWT_AUDIENCE"],
@@ -160,6 +177,10 @@ impl Product {
         }
     }
 }
+
+/// Where Kubernetes mounts a pod's default ServiceAccount token.
+const KUBERNETES_SERVICE_ACCOUNT_TOKEN_PATH: &str =
+    "/var/run/secrets/kubernetes.io/serviceaccount/token";
 
 /// Configuration shared by the compatible Vault and OpenBao KV APIs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,7 +197,7 @@ pub(crate) struct KvConfig {
     pub(crate) auth: AuthMethod,
     /// Optional non-default auth-method mount beneath `/v1/auth`.
     pub(crate) auth_mount: Option<String>,
-    /// Role sent to the JWT login endpoint.
+    /// Role sent to the JWT or Kubernetes login endpoint.
     pub(crate) role: Option<String>,
     /// Audience requested when SecretSpec mints a CI OIDC token.
     pub(crate) audience: Option<String>,
@@ -323,9 +344,10 @@ impl KvConfig {
             .map(|(_, value)| match value.as_ref() {
                 "approle" => Ok(AuthMethod::AppRole),
                 "jwt" => Ok(AuthMethod::Jwt),
+                "kubernetes" => Ok(AuthMethod::Kubernetes),
                 "token" => Ok(AuthMethod::Token),
                 other => Err(SecretSpecError::ProviderOperationFailed(format!(
-                    "Unknown auth method '{other}'. Expected 'token', 'approle', or 'jwt'."
+                    "Unknown auth method '{other}'. Expected 'token', 'approle', 'jwt', or 'kubernetes'."
                 ))),
             })
             .transpose()?
@@ -338,7 +360,7 @@ impl KvConfig {
             .transpose()?;
         if auth_mount.is_some() && auth == AuthMethod::Token {
             return Err(SecretSpecError::ProviderOperationFailed(
-                "`auth_mount` requires `auth=approle` or `auth=jwt`; token authentication has no login mount"
+                "`auth_mount` requires `auth=approle`, `auth=jwt`, or `auth=kubernetes`; token authentication has no login mount"
                     .to_string(),
             ));
         }
@@ -349,9 +371,12 @@ impl KvConfig {
         // absent, so `?role=` still permits the environment fallback. When
         // neither source supplies a role, the JWT auth mount may select its
         // server-side `default_role` during login.
-        let role = url
-            .query_value("role")
-            .or_else(|| preferred_env(product.jwt_role_envs()));
+        let role_envs = if auth == AuthMethod::Kubernetes {
+            product.kubernetes_role_envs()
+        } else {
+            product.jwt_role_envs()
+        };
+        let role = url.query_value("role").or_else(|| preferred_env(role_envs));
 
         let audience = url
             .query_pairs()
@@ -664,6 +689,15 @@ impl KvProvider {
                     uri.query_pairs_mut().append_pair("auth_mount", auth_mount);
                 }
             }
+            AuthMethod::Kubernetes => {
+                uri.query_pairs_mut().append_pair("auth", "kubernetes");
+                if let Some(auth_mount) = &self.config.auth_mount {
+                    uri.query_pairs_mut().append_pair("auth_mount", auth_mount);
+                }
+                if let Some(role) = &self.config.role {
+                    uri.query_pairs_mut().append_pair("role", role);
+                }
+            }
             AuthMethod::Jwt => {
                 uri.query_pairs_mut().append_pair("auth", "jwt");
                 if let Some(auth_mount) = &self.config.auth_mount {
@@ -865,6 +899,7 @@ impl KvProvider {
             AuthMethod::Token => self.resolve_token_auth().map(IssuedToken::static_token),
             AuthMethod::AppRole => self.resolve_approle_auth().await,
             AuthMethod::Jwt => self.resolve_jwt_auth().await,
+            AuthMethod::Kubernetes => self.resolve_kubernetes_auth().await,
         }
     }
 
@@ -1011,6 +1046,78 @@ impl KvProvider {
             ))
         })?;
         self.parse_login_token(&response, "JWT", login_started_at)
+    }
+
+    /// Exchanges the pod's Kubernetes ServiceAccount token for a client token.
+    ///
+    /// Unlike JWT auth, Vault's Kubernetes method has no `default_role`, so a
+    /// role is required.
+    async fn resolve_kubernetes_auth(&self) -> Result<IssuedToken> {
+        let role = self.config.role.as_deref().ok_or_else(|| {
+            SecretSpecError::ProviderOperationFailed(format!(
+                "{} Kubernetes authentication requires a role; set `?role=` or {}.",
+                self.product.display_name(),
+                self.product.kubernetes_role_envs().join(" or ")
+            ))
+        })?;
+        let jwt = self.read_kubernetes_token()?;
+
+        let url = self.auth_login_url();
+        let body = serde_json::json!({ "role": role, "jwt": jwt });
+        // The server-side lease begins while the request is in flight. Anchor
+        // its deadline before sending so response latency cannot extend the
+        // token's perceived lifetime.
+        let login_started_at = Instant::now();
+        let response = self
+            .build_login_request(url.as_str(), &body)?
+            .send()
+            .await
+            .map_err(|error| {
+                SecretSpecError::ProviderOperationFailed(format!(
+                    "{} Kubernetes login failed: {}",
+                    self.product.display_name(),
+                    crate::error::display_error_chain(&error)
+                ))
+            })?;
+
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = self.response_body(response).await?;
+            return Err(SecretSpecError::ProviderOperationFailed(format!(
+                "{} Kubernetes login returned HTTP {status}: {body}",
+                self.product.display_name()
+            )));
+        }
+
+        let response: serde_json::Value = response.json().await.map_err(|error| {
+            SecretSpecError::ProviderOperationFailed(format!(
+                "Failed to parse {} Kubernetes login response: {}",
+                self.product.display_name(),
+                crate::error::display_error_chain(&error)
+            ))
+        })?;
+        self.parse_login_token(&response, "Kubernetes", login_started_at)
+    }
+
+    /// Reads the ServiceAccount token from the file named by the product's
+    /// `*_K8S_TOKEN_FILE` variable, or from the pod's default mount.
+    fn read_kubernetes_token(&self) -> Result<String> {
+        let path = preferred_env(self.product.kubernetes_token_file_envs())
+            .unwrap_or_else(|| KUBERNETES_SERVICE_ACCOUNT_TOKEN_PATH.to_string());
+        let token = std::fs::read_to_string(&path).map_err(|error| {
+            SecretSpecError::ProviderOperationFailed(format!(
+                "Cannot read the Kubernetes ServiceAccount token at {path}: {error}. Run inside \
+                 a pod, or set {} to a token file.",
+                self.product.kubernetes_token_file_envs().join(" or ")
+            ))
+        })?;
+        let token = token.trim();
+        if token.is_empty() {
+            return Err(SecretSpecError::ProviderOperationFailed(format!(
+                "The Kubernetes ServiceAccount token file {path} is empty"
+            )));
+        }
+        Ok(token.to_string())
     }
 
     /// Extracts a login token and the server-reported request budget.
@@ -1966,6 +2073,166 @@ mod tests {
         );
     }
 
+    fn kubernetes_token_file(contents: &str) -> tempfile::NamedTempFile {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(contents.as_bytes()).unwrap();
+        file
+    }
+
+    #[test]
+    fn kubernetes_login_posts_the_service_account_token_and_role() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let token = kubernetes_token_file("sa-token\n");
+        let _file = EnvVarGuard::set("VAULT_K8S_TOKEN_FILE", token.path());
+        let _role = EnvVarGuard::remove("VAULT_K8S_ROLE");
+        let (endpoint, server) = auth_server(1, 0, None);
+        let config = KvConfig::parse(
+            &provider_url(&format!(
+                "vault://{endpoint}/secret?tls=false&auth=kubernetes&role=app"
+            )),
+            Product::Vault,
+        )
+        .unwrap();
+        let provider = KvProvider::new(config, Product::Vault);
+
+        block_on(provider.resolve_kubernetes_auth()).unwrap();
+
+        let observed = server.join().unwrap();
+        assert_eq!(observed.len(), 1);
+        assert!(observed[0].0.contains("/v1/auth/kubernetes/login"));
+        assert_eq!(
+            request_json(&observed[0].0),
+            serde_json::json!({ "role": "app", "jwt": "sa-token" })
+        );
+    }
+
+    #[test]
+    fn kubernetes_login_uses_the_custom_mount_and_environment_role() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let token = kubernetes_token_file("sa-token");
+        let _file = EnvVarGuard::set("VAULT_K8S_TOKEN_FILE", token.path());
+        let _role = EnvVarGuard::set("VAULT_K8S_ROLE", "from-env");
+        let (endpoint, server) = auth_server(1, 0, None);
+        let config = KvConfig::parse(
+            &provider_url(&format!(
+                "vault://{endpoint}/secret?tls=false&auth=kubernetes&auth_mount=k8s-prod"
+            )),
+            Product::Vault,
+        )
+        .unwrap();
+        let provider = KvProvider::new(config, Product::Vault);
+
+        block_on(provider.resolve_kubernetes_auth()).unwrap();
+
+        let observed = server.join().unwrap();
+        assert!(observed[0].0.contains("/v1/auth/k8s-prod/login"));
+        assert_eq!(request_json(&observed[0].0)["role"], "from-env");
+    }
+
+    #[test]
+    fn kubernetes_login_requires_a_role_before_any_request() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let _role = EnvVarGuard::remove("VAULT_K8S_ROLE");
+        let config = KvConfig::parse(
+            &provider_url("vault://127.0.0.1:1/secret?tls=false&auth=kubernetes"),
+            Product::Vault,
+        )
+        .unwrap();
+        let provider = KvProvider::new(config, Product::Vault);
+
+        let error = block_on(provider.resolve_kubernetes_auth())
+            .err()
+            .expect("Kubernetes login without a role must fail");
+
+        assert!(error.to_string().contains("requires a role"));
+    }
+
+    #[test]
+    fn kubernetes_login_reports_a_missing_or_empty_token_file() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let config = KvConfig {
+            endpoint: "http://127.0.0.1:1".to_string(),
+            auth: AuthMethod::Kubernetes,
+            role: Some("app".to_string()),
+            ..Default::default()
+        };
+        let provider = KvProvider::new(config, Product::Vault);
+
+        let missing = tempfile::tempdir().unwrap().path().join("absent");
+        let _file = EnvVarGuard::set("VAULT_K8S_TOKEN_FILE", &missing);
+        let error = block_on(provider.resolve_kubernetes_auth())
+            .err()
+            .expect("a missing token file must fail");
+        assert!(error.to_string().contains("ServiceAccount token"));
+
+        let empty = kubernetes_token_file("  \n");
+        let _file = EnvVarGuard::set("VAULT_K8S_TOKEN_FILE", empty.path());
+        let error = block_on(provider.resolve_kubernetes_auth())
+            .err()
+            .expect("an empty token file must fail");
+        assert!(error.to_string().contains("is empty"));
+    }
+
+    #[test]
+    fn kubernetes_login_failure_reports_the_http_status() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let token = kubernetes_token_file("sa-token");
+        let _file = EnvVarGuard::set("VAULT_K8S_TOKEN_FILE", token.path());
+        let (endpoint, server) = auth_server(1, 0, Some(1));
+        let config = KvConfig::parse(
+            &provider_url(&format!(
+                "vault://{endpoint}/secret?tls=false&auth=kubernetes&role=app"
+            )),
+            Product::Vault,
+        )
+        .unwrap();
+        let provider = KvProvider::new(config, Product::Vault);
+
+        let error = block_on(provider.resolve_kubernetes_auth())
+            .err()
+            .expect("a denied login must fail");
+
+        assert!(
+            error
+                .to_string()
+                .contains("Kubernetes login returned HTTP 403")
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn kubernetes_uri_round_trips_and_keeps_default_mount_implicit() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let uri = |spec| {
+            let config = KvConfig::parse(&provider_url(spec), Product::OpenBao).unwrap();
+            KvProvider::new(config, Product::OpenBao).uri()
+        };
+
+        assert_eq!(
+            uri(
+                "openbao://bao.example.com:8200/secret?auth=kubernetes&auth_mount=kubernetes&role=app"
+            ),
+            "openbao://bao.example.com:8200/secret?auth=kubernetes&role=app"
+        );
+        assert_eq!(
+            uri("openbao://bao.example.com:8200/secret?auth=kubernetes&auth_mount=k8s&role=app"),
+            "openbao://bao.example.com:8200/secret?auth=kubernetes&auth_mount=k8s&role=app"
+        );
+    }
+
+    #[test]
+    fn kubernetes_environment_names_follow_the_product_convention() {
+        assert_eq!(Product::Vault.kubernetes_role_envs(), &["VAULT_K8S_ROLE"]);
+        assert_eq!(
+            Product::OpenBao.kubernetes_role_envs(),
+            &["BAO_K8S_ROLE", "VAULT_K8S_ROLE"]
+        );
+        assert_eq!(
+            Product::OpenBao.kubernetes_token_file_envs(),
+            &["BAO_K8S_TOKEN_FILE", "VAULT_K8S_TOKEN_FILE"]
+        );
+    }
+
     #[test]
     fn approle_login_includes_a_configured_secret_id() {
         let _lock = crate::tests::scrub_resolution_env();
@@ -2534,6 +2801,10 @@ mod tests {
             (
                 AuthMethod::Jwt,
                 "https://vault.example.com:8200/v1/auth/jwt/login",
+            ),
+            (
+                AuthMethod::Kubernetes,
+                "https://vault.example.com:8200/v1/auth/kubernetes/login",
             ),
         ] {
             let provider = KvProvider::new(

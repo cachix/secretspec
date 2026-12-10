@@ -20,6 +20,57 @@ SecretSpec 0.22 automatically redacts secrets from command output and improves c
 
 - On macOS, memory-backed file exports from separate processes now share RAM volumes when they have the same owner.
 
+- NixOS integration (0.22+). `secretspec nixos link` seals the provider
+  credentials declared with a `systemd-credential` source, and
+  `secretspec nixos refresh` installs selected values into atomically switched
+  `/run/secretspec` generations. A new `services.secretspec` NixOS module
+  supports runtime files, systemd credentials, templates with placeholders, an
+  offline `systemd-creds` cache, and an optional refresh timer. Activation
+  scripts provision the initial generation by default, automatically switching
+  to a systemd oneshot when `systemd-sysusers` or `userborn` manages users;
+  activation installs files only and systemd mode performs restarts after the
+  generation is published. No secret value enters Nix evaluation or the Nix
+  store. `secretspec nixos exec -- COMMAND` (0.22+) runs a command with the
+  installed plan's manifest, sealed provider credentials, and `extraPackages`
+  `PATH`, so provider operations use the same environment as the service
+  without exporting tokens globally.
+
+- Home Manager and nix-darwin modules (0.22+) expose the same
+  `services.secretspec` options as the NixOS module. Home Manager refreshes as
+  the invoking user under `~/.local/state/secretspec`; nix-darwin refreshes as
+  root under `/run/secretspec`. Both default secrets to mode `0400`, support
+  optional background refresh timers and consumer restarts, and avoid the
+  systemd-only encrypted cache. `secretspec nixos refresh --no-elevate`
+  supports user-level refreshes without a `sudo` re-exec.
+
+- NixOS integration behavior (0.22+):
+  - Secret names and `required` flags are read from the selected manifest
+    profile, including store-backed `extends` parents.
+  - `nixos link` prompts once per sealed credential item, even when several
+    provider aliases reference the same `systemd-credential` item.
+  - `nixos refresh` reports that `nixos-rebuild switch` installs a missing
+    plan, and uses provider CLI paths from `extraPackages`.
+  - Sealed credentials and cached secrets decrypt on systemd 262, accepting
+    both item-name and full-file-name embeddings.
+  - Runtime generations are traversable by non-root consumers; pruning retains
+    the active generation; corrupt optional cache entries fall back instead of
+    aborting refresh.
+  - Plan `PATH` accepts only absolute entries, and names/templates/units reject
+    control characters, `.`/`..`, and option-like names.
+  - `nix-daemon` is a weak dependent of `secretspec.service`, so a provider
+    failure does not leave the machine without working Nix.
+
+- The Nix integration modules (0.22+) accept a value-free `services.secretspec.settings` attribute set. The manifest is generated as `secretspec.toml` in the Nix store with `pkgs.formats.toml`, so a checked-in manifest is optional and no file is written into the user's configuration directory.
+
+- `services.secretspec.buildFeatures` (0.22+) applies `package.override` for
+  the flake package, so hosts select provider features with one list. The flake
+  package remains CLI-only by default; for example,
+  `buildFeatures = [ "cli" "sops" "openbao" ];`.
+
+- The NixOS integration creates `/var/lib/secretspec` with mode 0755 so setup
+  tools can read the non-secret provider alias file. The credentials and cache
+  subdirectories remain mode 0700.
+
 - Vault and OpenBao (0.22+) read KV fields that hold a JSON object, array,
   number, or boolean as JSON text instead of reporting the secret as missing.
   Use `extract` to select a nested value.
@@ -346,7 +397,7 @@ project-wide provider defaults, and a Claude Code credential integration.
 
 - **Get editor help for configuration.** Export JSON Schemas for
   `secretspec.toml` and user `config.toml` with `secretspec schema --config
-  project` or `secretspec schema --config global` for autocomplete, field
+project` or `secretspec schema --config global` for autocomplete, field
   descriptions, and validation.
 
 - **Generate OpenPGP and OpenSSH private keys.** Use
@@ -447,7 +498,7 @@ project-wide provider defaults, and a Claude Code credential integration.
 
 - Dotenv parsing and rendering now use dotenv-ng throughout the dotenv
   provider, age-encrypted dotenv blobs, and `secretspec export --format
-  dotenv`. Values containing `$` remain literal, output uses only the quoting
+dotenv`. Values containing `$` remain literal, output uses only the quoting
   needed to round-trip, and bcrypt-style strings containing `$2a$10$...` are
   no longer corrupted while reading ([#73]). Dotenv keys may include hyphens,
   leading digits, leading dots, and Unicode. Whitespace, `=`, `#`, and control
@@ -1181,6 +1232,7 @@ as in 0.19.0.
   overrides, and clears what it can before reporting a cache store it could not.
   Cache writes are audited as `cache_refresh` rather than `set`.
   ([#199](https://github.com/cachix/secretspec/issues/199))
+
 - `secretspec config global init --provider <PROVIDER> --profile <PROFILE>`
   can save explicitly user-global defaults without interactive prompts,
   including `--profile none` to clear the default profile. The `global`
@@ -1246,7 +1298,7 @@ as in 0.19.0.
 - Vault / OpenBao JWT/OIDC authentication (`?auth=jwt`) logs in through a
   configured Vault role using `VAULT_JWT`, or requests a short-lived OIDC token
   automatically in GitHub Actions and Forgejo Actions jobs with `id-token:
-  write`. The role and optional audience can be set in the provider URI or with
+write`. The role and optional audience can be set in the provider URI or with
   `VAULT_JWT_ROLE` and `VAULT_JWT_AUDIENCE`.
 - The Python SDK now publishes a Windows x64 wheel to PyPI, so
   `pip install secretspec` and `uv add secretspec` work on Windows.
@@ -1408,7 +1460,7 @@ as in 0.19.0.
   Previously a chain entry had to be a declared alias or a full `scheme://` URI.
 - An explicitly empty `providers = []` list now uses the default provider for
   `get` as well, matching how `check` and `run` already treated it.
-- A `providers` chain whose *first* entry misspells `onepassword` as
+- A `providers` chain whose _first_ entry misspells `onepassword` as
   `1password` now fails up front with the corrective "use `onepassword`
   instead" message — the same hard error any other invalid primary gets —
   instead of warning and falling through to the rest of the chain. As a
@@ -1437,7 +1489,7 @@ as in 0.19.0.
 - Profile overrides no longer need to repeat the secret's `description`:
   validation now checks each secret's effective, merged configuration, so a
   partial override like `[profiles.development] DATABASE_URL = { default =
-  "sqlite:///dev.db" }` inherits the description (and `type`, for `generate`)
+"sqlite:///dev.db" }` inherits the description (and `type`, for `generate`)
   from the default profile instead of failing with "missing description".
   The merged view is also validated for real conflicts, so a `generate`
   secret in the default profile combined with a `default` value from an
@@ -1468,7 +1520,7 @@ as in 0.19.0.
   resolved secrets overlaid on top.
 - The prebuilt Linux addons of the Node SDK are now built against glibc 2.28
   (manylinux_2_28) with libdbus compiled in statically, so `npm install
-  secretspec` works on Amazon Linux 2023, RHEL 8/9, and other distros with an
+secretspec` works on Amazon Linux 2023, RHEL 8/9, and other distros with an
   older glibc, instead of the addon failing to load with "version `GLIBC_2.38'
   not found". ([#136](https://github.com/cachix/secretspec/issues/136))
 
@@ -1493,7 +1545,7 @@ as in 0.19.0.
   resolves refs; coordinates a store has no equivalent for are rejected with a
   clear error rather than guessed at.
 
-  The coordinates supply naming only — *which* store resolves them follows the
+  The coordinates supply naming only — _which_ store resolves them follows the
   same routing as every other secret (the secret's `providers` chain, the
   `--provider`/`SECRETSPEC_PROVIDER` override, or the default provider). That
   means refs compose with `providers` fallback chains, and an explicit
@@ -1505,6 +1557,7 @@ as in 0.19.0.
   identical coordinates fetch once, and audit events record the coordinates in
   a new `ref` field. A `ref` also composes with `generate`: a missing
   referenced secret is minted and written straight to its coordinates.
+
 - **Inline provider URIs in `providers` chains**: chain entries that are
   already URIs (`providers = ["onepassword://Production", "keyring"]`) now
   pass through without declaring a `[providers]` alias first.
@@ -1768,7 +1821,7 @@ as in 0.19.0.
   integration, `op whoami` reports `account is not signed in` even when
   `op item get` / `op vault list` work fine — so every secret read or write
   failed at preflight with a misleading "not signed in" error. `op vault
-  list` exercises the actual access path and succeeds when the desktop app
+list` exercises the actual access path and succeeds when the desktop app
   can serve secrets. Additionally, `OP_SESSION_*` environment variables
   (left over from `eval $(op signin)`) are now stripped before spawning
   `op` so a stale shell session can't shadow the desktop integration. Auth
@@ -1780,7 +1833,7 @@ as in 0.19.0.
   so servers fronted by a private / internal CA work without modification.
   Previously the bundled `webpki-roots` set was the only trust anchor and any
   non-public CA produced `Failed to connect to Vault ... error sending
-  request`. Switches the `reqwest` workspace dependency from `rustls-tls` to
+request`. Switches the `reqwest` workspace dependency from `rustls-tls` to
   `rustls-tls-native-roots`. Fixes
   [#85](https://github.com/cachix/secretspec/issues/85).
 

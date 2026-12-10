@@ -343,6 +343,10 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
               slug: "integrations/claude-code",
             },
             {
+              label: "Nix integrations",
+              slug: "integrations/nixos",
+            },
+            {
               label: "Adding an Integration",
               slug: "integrations/adding",
             },

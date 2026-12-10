@@ -1,0 +1,591 @@
+---
+title: NixOS, Home Manager, and nix-darwin
+description: Provision secrets for NixOS, Home Manager, and nix-darwin from SecretSpec providers
+---
+
+import VersionCompatibility from '@cachix/site-kit/ui/VersionCompatibility.astro';
+
+<VersionCompatibility version="0.22" />
+
+The Nix integration modules resolve declared secrets **on the target**. NixOS
+and nix-darwin write an atomic runtime generation under `/run/secretspec`;
+Home Manager writes a user-owned generation under the user's XDG state
+directory (`~/.local/state/secretspec` by default). NixOS can also keep an
+encrypted last-known-good copy for offline boots. The value-free manifest and
+generated plan are the only SecretSpec files that enter the Nix store.
+
+They are intentionally not evaluation-time secret loaders. Nix expressions see
+names, paths, and placeholders, never values. Use the runtime paths below in
+options that accept files, or systemd credentials where the platform supports
+them.
+
+The integration has three goals:
+
+- **Declarative provisioning** — declare the secrets, runtime paths,
+  permissions, and consumers next to the rest of the host configuration.
+- **Native delivery** — ordinary runtime files for programs that expect paths,
+  plus systemd credentials on NixOS and platform-appropriate ownership on Home
+  Manager and nix-darwin.
+- **Operational independence** — provisioning does not depend on the invoking
+  user's session or user-global SecretSpec configuration.
+
+## At a glance
+
+1. Add the flake input and the module for your platform:
+   `nixosModules.default`, `homeModules.default`, or `darwinModules.default`.
+2. Declare provider aliases and secrets in `secretspec.toml`.
+3. On NixOS, run `secretspec nixos link` once to seal the provider credential.
+4. Enable `services.secretspec`; secret names come from the manifest.
+5. Switch; consume `config.services.secretspec.secrets.<name>.path` or a
+   platform-native credential mechanism.
+
+The rest of this page explains the pieces and the operational behavior.
+
+## Recommended secure setup
+
+For most hosts, the lowest-effort secure setup is:
+
+1. Keep secret values in a remote provider such as Bitwarden Secrets Manager,
+   OpenBao, Vault, or 1Password. Do not put values in `secretspec.toml` or Nix.
+2. Declare only provider aliases and secret names in `secretspec.toml`.
+3. On NixOS, run `secretspec nixos link` once to seal the provider credential
+   for the host. Home Manager and nix-darwin use the user or root provider
+   environment, the platform keychain, or the provider CLI instead.
+4. Enable `services.secretspec` and consume
+   `config.services.secretspec.secrets.<name>.path`, or use
+   `LoadCredential`/`LoadCredentialEncrypted` for systemd services on NixOS.
+5. On NixOS, leave `cache` enabled unless the host must never retain values
+   offline. Mark a secret `required = false` only when absence is acceptable.
+6. For the Nix GitHub token, use the daemon-only `NIX_CONFIG` pattern below.
+   Never put the token in `nix.settings`, `nix.extraOptions`, or a world-readable
+   file in the Nix store.
+
+Avoid `systemd.services.*.environment` and `environment.variables` for secret
+values; those become visible in the Nix store and process listings.
+
+## Installation
+
+Choose the module for the environment that owns the secrets. All three expose
+the same `services.secretspec` options, but their defaults, ownership, and
+activation differ. Each flake module defaults to the package built from this
+checkout; set `services.secretspec.buildFeatures` to add provider features.
+
+### NixOS module
+
+Add the flake input and import the module:
+
+```nix
+{
+  inputs.secretspec.url = "github:cachix/secretspec";
+  inputs.secretspec.inputs.nixpkgs.follows = "nixpkgs";
+
+  outputs = { self, nixpkgs, secretspec, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      modules = [
+        secretspec.nixosModules.default
+        ./configuration.nix
+      ];
+    };
+  };
+}
+```
+
+The flake module uses the package from this checkout by default. Override
+`services.secretspec.package` only when you want a different build, such as the
+nixpkgs package.
+
+The flake package is CLI-only by default. Keep the provider list in
+`services.secretspec.buildFeatures`; the module applies `package.override` for
+you:
+
+```nix
+services.secretspec.buildFeatures = [
+  "cli"
+  "sops"
+  "openbao"
+];
+```
+
+Provider CLIs still belong in `services.secretspec.extraPackages`. The plan
+records their `PATH`, so the refresh service, manual refresh, and
+`secretspec nixos exec` use the same tools.
+
+NixOS refresh runs as root. Secrets default to `root:root` mode `0400`; the
+generation directory is traversable so a consumer with its own `owner` and
+`group` can read its file, but the secret files themselves remain unreadable to
+other users.
+
+### Home Manager
+
+Add Home Manager and SecretSpec to the flake inputs, then import the Home
+Manager module into the user configuration:
+
+```nix
+{
+  inputs = {
+    home-manager.url = "github:nix-community/home-manager/release-26.11";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
+    secretspec.url = "github:cachix/secretspec";
+    secretspec.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { self, nixpkgs, home-manager, secretspec, ... }: {
+    homeConfigurations.alice = home-manager.lib.homeManagerConfiguration {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      modules = [
+        secretspec.homeModules.default
+        {
+          home.username = "alice";
+          home.homeDirectory = "/home/alice";
+          home.stateVersion = "26.11";
+
+          services.secretspec = {
+            enable = true;
+            # Add the provider features this host uses, e.g. "sops".
+            buildFeatures = [ "cli" ];
+            manifest = ./secretspec.toml;
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+Home Manager refresh runs as the invoking user, so it does not use `sudo`,
+`nixos link`, or the encrypted system cache. Runtime files live under the
+user's XDG state directory (`~/.local/state/secretspec` by default), default to
+the user's ownership and mode `0400`, and refresh on `home-manager switch` (or
+the Home Manager activation service when Home Manager is used as a NixOS
+module). Provider credentials must come from the user's environment, keychain,
+or provider CLI login. Set `secrets.<name>.cache = false`; the module does that
+by default.
+
+Set `refreshInterval = 21600;` to install a systemd user timer on Linux or a
+launchd agent on Darwin. Changed `units` are restarted with `systemctl --user`
+on Linux or `gui/<uid>/<label>` launchd jobs on Darwin.
+
+### nix-darwin
+
+Add nix-darwin and SecretSpec to the flake inputs, then import the module:
+
+```nix
+{
+  inputs = {
+    nix-darwin.url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
+    nix-darwin.inputs.nixpkgs.follows = "nixpkgs";
+    secretspec.url = "github:cachix/secretspec";
+    secretspec.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { self, nixpkgs, nix-darwin, secretspec, ... }: {
+    darwinConfigurations.mac = nix-darwin.lib.darwinSystem {
+      system = "aarch64-darwin";
+      modules = [
+        secretspec.darwinModules.default
+        {
+          services.secretspec = {
+            enable = true;
+            # Add the provider features this host uses, e.g. "sops".
+            buildFeatures = [ "cli" ];
+            manifest = ./secretspec.toml;
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+nix-darwin activation runs as root. It installs the plan at
+`/etc/secretspec/plan.json`, refreshes into `/run/secretspec`, and defaults
+secrets to `root:wheel` mode `0400`. The encrypted cache and `systemd-creds` are
+Linux-only, and `nixos link` is NixOS-only, so `cache` defaults to `false`;
+provider credentials must come from the root environment, the macOS Keychain,
+or the provider CLI. Set `refreshInterval = 21600;` to install a launchd
+daemon. Changed `units` are restarted as `system/<label>` launchd jobs. The
+installed-plan refresh command is still named `secretspec nixos refresh` for
+compatibility.
+
+## Bootstrap a host
+
+This section applies to NixOS. Home Manager and nix-darwin do not use
+`nixos link`; supply provider credentials through the user or root environment,
+the platform keychain, or the provider CLI.
+
+Provider credentials must exist on the target before the first switch. Declare
+a host-sealed source in `secretspec.toml`:
+
+```toml title="secretspec.toml"
+[project]
+name = "myhost"
+revision = "1.0"
+
+[providers]
+bootstrap = "systemd-credential://"
+
+[providers.vault]
+uri = "openbao://bao.example.com:8200/secret"
+credentials = { token = { provider = "bootstrap", ref = { item = "vault.token" } } }
+
+[profiles.production]
+GITHUB_TOKEN = { description = "GitHub token", providers = ["vault"] }
+DATABASE_PASSWORD = { description = "Database password", providers = ["vault"] }
+```
+
+From the cloned configuration, run:
+
+```bash
+$ nix run nixpkgs#secretspec -- nixos link
+```
+
+Use the release pinned by the configuration when the channel package is older.
+`link` finds aliases whose credential source is `systemd-credential://`, prompts
+with hidden input, and seals each credential with `systemd-creds`. Aliases that
+share the same credential item are prompted and sealed once, so a global and a
+project alias for the same token do not ask twice. It escalates through `sudo`
+before prompting, so no secret is part of the command line or shell history.
+`--with-key=auto` prefers TPM2 and falls back to systemd's host credential key.
+Re-run with `--force` to rotate a linked credential.
+
+The command is available in SecretSpec 0.22+. If the nixpkgs package is older,
+run the same binary version that the configuration pins.
+
+## Configuration
+
+The same core options are available from the NixOS, Home Manager, and
+nix-darwin modules. `refreshInterval` is a number of seconds on every platform.
+`useSystemdActivation` is NixOS-only. The platform-specific defaults are
+described under [Installation](#installation).
+
+```nix
+services.secretspec = {
+  enable = true;
+  manifest = ./secretspec.toml;
+  profile = "production";
+
+  # Add provider CLI packages only when the selected provider needs one.
+  extraPackages = [ ];
+
+  # Optional background refresh interval in seconds.
+  refreshInterval = 21600;
+};
+```
+
+### Nix-defined manifest
+
+Instead of a checked-in `secretspec.toml`, set `settings` to a value-free Nix
+attribute set. The module generates the TOML in the Nix store with
+`pkgs.formats.toml`; it does not write a `secretspec.toml` into the user's
+configuration directory.
+
+```nix
+services.secretspec = {
+  enable = true;
+  settings = {
+    project = {
+      name = "myhost";
+      revision = "1.0";
+    };
+    providers = {
+      storage = "openbao://vault.example.com/secret";
+    };
+    profiles.default.DATABASE_PASSWORD = {
+      description = "Database password";
+      providers = [ "storage" ];
+    };
+  };
+};
+```
+
+`manifest` and `settings` are mutually exclusive. Keep secret values out of
+both; `settings` is still copied to the Nix store.
+
+The service always reads secret names and their `required` flags from the
+manifest. Per-secret overrides such as `owner`, `group`, `mode`, and `units`
+are optional; they do not need to repeat the secret list. `required` can still
+be overridden explicitly. Store-backed `extends` chains are followed. Parents
+outside the Nix store are not read during evaluation, so their names still
+need explicit entries.
+
+The whole `secrets` block is optional. Use it only when a secret needs
+different behavior from the defaults:
+
+```nix
+services.secretspec.secrets = {
+  GITHUB_TOKEN = {
+    mode = "0400";
+    units = [ "github-sync.service" ];
+  };
+
+  # Optional secrets do not abort the refresh when absent.
+  SENTRY_DSN = { required = false; };
+
+  GIT_TOKEN = {
+    # User-owned tmpfs file for interactive tools.
+    owner = "alice";
+    group = "users";
+    mode = "0400";
+  };
+};
+```
+
+Each secret produces a runtime path:
+
+```nix
+config.services.secretspec.secrets.GITHUB_TOKEN.path
+# /run/secretspec/current/secrets/GITHUB_TOKEN
+```
+
+The path is stable across refreshes because
+`/run/secretspec/current` is switched atomically to a new generation.
+
+### File-based options
+
+Use the path anywhere a NixOS option accepts a file:
+
+```nix
+services.foo.passwordFile =
+  config.services.secretspec.secrets.DATABASE_PASSWORD.path;
+```
+
+### systemd credentials
+
+`LoadCredential` copies the runtime file into the service's private credential
+directory:
+
+```nix
+systemd.services.github-sync = {
+  serviceConfig.LoadCredential = [
+    "github-token:${config.services.secretspec.secrets.GITHUB_TOKEN.path}"
+  ];
+};
+```
+
+The program reads `$CREDENTIALS_DIRECTORY/github-token`.
+
+For at-rest encryption, use the cached systemd-creds blob instead:
+
+```nix
+systemd.services.github-sync.serviceConfig.LoadCredentialEncrypted = [
+  "GITHUB_TOKEN:${config.services.secretspec.secrets.GITHUB_TOKEN.cachePath}"
+];
+```
+
+The credential identifier must match the secret name used when the cache was
+written.
+
+### Templates
+
+Templates are rendered into `/run` with placeholders replaced only at refresh
+time. The template text in the Nix store contains no values.
+
+```nix
+services.secretspec.templates.nix-access-tokens = {
+  content = ''
+    access-tokens = github.com=${config.services.secretspec.secrets.GITHUB_TOKEN.placeholder}
+  '';
+  owner = "root";
+  mode = "0400";
+  # Restart the daemon when the token changes.
+  units = [ "nix-daemon.service" ];
+};
+```
+
+Point the Nix **daemon** at the rendered file through its own `NIX_CONFIG`:
+
+```nix
+systemd.services.nix-daemon.environment.NIX_CONFIG =
+  "!include ${config.services.secretspec.templates.nix-access-tokens.path}";
+```
+
+:::caution
+Do not put the token in `nix.settings.access-tokens` directly. NixOS writes
+`nix.settings` to a world-readable file in the Nix store; the integration above
+keeps only the include path there.
+
+Do not put the root-only template in `nix.extraOptions` either. User Nix
+clients also parse `/etc/nix/nix.conf`; a `0400 root` include makes their config
+parse fail, which disables flakes and other settings. The daemon-only
+`NIX_CONFIG` above gives the daemon the token without exposing it to clients.
+:::
+
+### User-owned files
+
+On NixOS, set `owner`, `group`, and `mode` on a secret to make it readable by a
+user service or interactive tool. The file lives in tmpfs; the encrypted copy
+remains root-only in `/var/lib/secretspec/cache`. Home Manager and nix-darwin
+use platform-appropriate ownership instead.
+
+## Activation vs systemd on NixOS
+
+By default the initial refresh runs from a NixOS activation script. When
+`systemd.sysusers.enable` or `services.userborn.enable` is active, the default
+switches to the systemd oneshot automatically because the ordinary `users`
+activation script no longer creates accounts. Override explicitly with:
+
+```nix
+services.secretspec.useSystemdActivation = true;
+```
+
+Activation mode **installs secrets only**. It does not restart consumers,
+because restarting units from activation scripts is deprecated in NixOS 26.05
+and removed in 26.11. Use the systemd mode (or `secretspec nixos refresh`) when
+a changed secret must restart a running service immediately.
+
+In systemd mode the module orders the aggregate `secretspec.service` after
+`local-fs.target`, `systemd-sysusers.service`, and `userborn.service` when those
+are enabled. Units listed in `secrets.*.units` are ordered after it. After the
+new generation is published, the service calls
+`systemctl try-restart --no-block`; it does not use the deprecated activation
+restart lists. This is explicit unit status and ordering, not per-service
+provisioning: one failed provider affects the aggregate refresh.
+
+`refreshInterval` adds a systemd timer in either mode. The timer invokes the
+same oneshot refresh and can restart changed consumers; only changed units are
+requested.
+
+Activation runs on every boot and every switch, so it may contact the provider
+each time. A reachable provider is used first; an unreachable provider falls
+back to the encrypted cache. Activation is synchronous: a slow provider can
+delay boot or switch, while a cache hit avoids the network. Enable systemd mode
+when activation-time latency or failure handling must be supervised. The
+refresh report shows cached values separately, so stale-cache use is observable
+rather than silent.
+
+| Mode | Installs secrets | Automatic restart on switch |
+|---|---|---|
+| Activation script | Yes | No |
+| Systemd oneshot | Yes | Yes, via `try-restart` |
+
+The module emits an evaluation warning when units are configured while
+activation mode is selected, because those units will not be restarted by the
+switch.
+
+## Refresh manually on NixOS
+
+```bash
+$ sudo secretspec nixos refresh
+$ sudo secretspec nixos refresh --check
+$ sudo secretspec nixos refresh --no-restart
+```
+
+Home Manager refreshes during `home-manager switch`. Run
+`home-manager switch` again after rotating a provider value. nix-darwin
+refreshes during `darwin-rebuild switch`; the installed plan is available at
+`/etc/secretspec/plan.json` for a manual root refresh.
+
+`--check` resolves values and reports what would change without writing or
+restarting anything. The default plan is `/etc/secretspec/plan.json`, installed
+by the module. If the plan does not exist yet, refresh reports that
+`nixos-rebuild switch` installs it; pass `--plan <path>` to use a plan that has
+not been installed.
+
+When testing this checkout, run `nix run .#secretspec -- nixos refresh` so the
+new binary and its plan format are used.
+
+Provider CLIs listed in `services.secretspec.extraPackages` are added to
+`PATH` from the plan, so a manual refresh finds `bws` without installing it
+globally.
+
+## Run commands with the installed plan on NixOS
+
+`nixos exec` uses the same plan, sealed provider credentials, and provider tool
+`PATH` as `secretspec.service`:
+
+```bash
+$ sudo secretspec nixos exec -- secretspec set API_TOKEN --from-file -
+```
+
+This is the supported way to run SecretSpec operations on the machine without
+exporting `BWS_ACCESS_TOKEN` or installing the provider CLI system-wide. The
+child process gets `SECRETSPEC_FILE` pointing at the installed plan manifest,
+so provider aliases from the host configuration are available.
+
+`extraPackages` makes provider executables available on `PATH`; it does not
+translate SecretSpec credentials into each provider CLI's environment variables.
+For example, a direct `bws` command may still need `BWS_ACCESS_TOKEN` supplied
+using the Bitwarden CLI's own supported mechanism.
+
+## Offline and cache behavior on NixOS
+
+The refresh tries the provider first. If a required secret cannot be resolved,
+it falls back to the encrypted cache under `/var/lib/secretspec/cache`. The
+cache is written with `systemd-creds`, so the available protection depends on
+the host:
+
+- With a usable TPM2, `--with-key=auto` seals to TPM-derived material.
+- Without TPM, systemd uses its host credential key, normally
+  `/var/lib/systemd/credential.secret`.
+- The cache is host-bound. Copying it to another machine, reinstalling the OS,
+  or losing the host key makes it unreadable; run `nixos link` and refresh again.
+- Encryption at rest is not permanent: `LoadCredentialEncrypted` and the
+  refresh process decrypt the value before the consumer or `/run` sees it.
+- A successful online refresh updates the cache.
+- An offline boot rehydrates `/run` from the cache without contacting the vault.
+- A missing required secret with no cache aborts the generation; the previous
+  `/run` generation stays in place.
+- A cache write failure never discards a successful online refresh; it is
+  reported as a warning.
+
+Provider credentials created by `nixos link` are stored under
+`/var/lib/secretspec/credentials` and decrypted into a private temporary
+directory for the refresh process.
+
+## Security model
+
+- No value enters Nix evaluation, the Nix store, a unit file, or argv.
+- On NixOS, provider credentials are sealed with `systemd-creds`; plaintext
+  exists only in the refresh process and the private credentials directory.
+- NixOS runtime values live in tmpfs under `/run/secretspec`. nix-darwin uses
+  root-owned `/run/secretspec` with mode `0400` files; Home Manager writes
+  user-owned files under the user's XDG state directory.
+- Home Manager and nix-darwin secret files are mode `0400` and are not readable
+  by other users. Home Manager does not use the systemd encrypted cache.
+- Templates are placeholder-only in the store and are rendered at refresh time.
+- The NixOS and nix-darwin refreshes run as root. A same-user process can read
+  user-owned runtime files by design; at-rest encryption does not protect
+  against a compromised interactive session.
+- `nixos exec` runs its child command as root with the provider credentials;
+  only run trusted commands with it. It is NixOS-only.
+- `nixos link` prompts only after `sudo` escalation and does not accept a
+  secret through argv, environment variables, or shell substitution. It is
+  NixOS-only.
+
+## Limitations
+
+- Nix evaluation cannot consume secret values. Use runtime paths, templates, or
+  a wrapper such as `secretspec run` for evaluation-time tools.
+- `neededForUsers` and initrd secrets are not handled; those still need a
+  separate early-boot mechanism.
+- Home Manager and nix-darwin do not provide an encrypted offline cache, so
+  required secrets must be reachable during activation. Both support optional
+  background refresh timers and consumer restarts.
+- Store-backed `extends` chains are followed. Relative `extends` and provider
+  paths that resolve outside the store are not read during evaluation; list
+  those secret names explicitly.
+- Grouped `required = { at_least_one = ... }` / `exactly_one` constraints are
+  not enforced by the per-secret Nix refresh plan. Use simple `required` flags
+  or a separate check if those group invariants matter.
+- Put provider aliases and their `credentials` wiring in `secretspec.toml`.
+  User-global aliases are not read by the root activation/service process.
+- A brand-new host still needs one provider-authentication step (`nixos link`);
+  that is the trust anchor replacing a sops age key.
+
+## Migrating from sops-nix on NixOS
+
+Home Manager and nix-darwin can use the same SecretSpec providers, but they do
+not provide `nixos link`, `LoadCredential`, or the systemd encrypted cache.
+This table covers the NixOS module.
+
+| sops-nix | SecretSpec |
+|---|---|
+| `sops.secrets.<name>` | `services.secretspec.secrets.<name>` |
+| `.path` | `config.services.secretspec.secrets.<name>.path` |
+| `.owner` / `.group` / `.mode` | same |
+| `.restartUnits` / `.reloadUnits` | `.units` (restart) |
+| `sops.templates.<name>` | `services.secretspec.templates.<name>` |
+| `config.sops.placeholder.<name>` | `config.services.secretspec.secrets.<name>.placeholder` |
+| `sops.age.keyFile` | `secretspec nixos link` |
+| `sops.validateSopsFiles` | `secretspec nixos refresh --check` |
+| `.neededForUsers` | not supported |

@@ -32,20 +32,21 @@ impl FileLease {
         let configured = std::env::var_os("SECRETSPEC_BIN")
             .filter(|path| !path.is_empty())
             .map(PathBuf::from);
-        let sibling = std::env::current_exe()
-            .ok()
-            .map(|path| {
-                // Cargo places test executables in `deps`, beside the directory
-                // containing the matching CLI built by `cargo test`.
-                if cfg!(debug_assertions)
-                    && path.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new("deps"))
-                {
-                    path.parent().unwrap().parent().unwrap().join("secretspec")
-                } else {
-                    path.with_file_name("secretspec")
-                }
-            })
-            .filter(|path| path.is_file());
+        let sibling = std::env::current_exe().ok().and_then(|path| {
+            let sibling = path.with_file_name("secretspec");
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+
+            // Cargo places its test executables under `deps` in both
+            // debug and release profiles. The CLI is one directory up.
+            let directory = path.parent()?;
+            if directory.file_name()? != "deps" {
+                return None;
+            }
+            let cargo_binary = directory.with_file_name("secretspec");
+            cargo_binary.is_file().then_some(cargo_binary)
+        });
         let lease = ::file_lease::FileLease::new(owner).with_helper_executable(
             configured
                 .or(sibling)

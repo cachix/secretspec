@@ -10212,6 +10212,7 @@ mod output_redaction_tests {
 
     #[test]
     #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
     fn run_handoff_preserves_existing_owned_results() {
         let _env = crate::tests::scrub_resolution_env();
         let config: Config = toml::from_str("[project]\nname='run-owner'\nrevision='1.0'\nrequire_reason=false\n[profiles.default]\nKEY={description='key',default='fixture',as_path=true}\n").unwrap();

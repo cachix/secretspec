@@ -147,6 +147,11 @@ jobs:
       run: cargo clippy --workspace --exclude secretspec-php-native
     - name: Run tests
       run: cargo test --workspace --exclude secretspec-php-native
+    - name: Run RAM disk tests
+      if: runner.os == 'macOS'
+      run: |
+        cargo test -p secretspec --lib run_handoff_preserves_existing_owned_results -- --ignored
+        cargo test -p secretspec --test file_lease_cli --test file_storage -- --ignored
     # The C client is standalone C11, so it is built with its own build systems
     # rather than the devenv shell: this job installs Rust directly and has no
     # Nix, and Windows runners cannot run devenv at all.
@@ -227,6 +232,12 @@ jobs:
         cmp schema/resolution-report.schema.json "$fixture"
         cargo package --package secretspec --list |
           grep -Fx 'src/fixtures/resolution-report.schema.json'
+    - name: Verify release-profile file leases find the Cargo-built helper
+      env:
+        CARGO_PROFILE_RELEASE_OPT_LEVEL: 0
+      run: >-
+        cargo test --release -p secretspec --no-default-features --features cli
+        --test file_lease_cli validated_and_cloned_values_retain_the_lease
 
   # Windows runners can't run Nix/devenv, so the suite runs here natively via
   # rustup + cargo. This exists specifically to catch Windows-only path handling

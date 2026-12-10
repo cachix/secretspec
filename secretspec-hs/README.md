@@ -78,9 +78,8 @@ secretspec schema | quicktype -s schema --top-level SecretSpec --lang haskell -o
 
 ## Building
 
-The build links the `libsecretspec` archive statically. Stage the `.a` in a
-directory of its own (so the linker picks the archive, not the co-located
-`.so`) and pass its native dependencies to the linker:
+For a manual static build, disable `pkg-config`, stage `libsecretspec.a` in
+its own directory, and pass its native dependencies to the linker.
 
 ```bash
 cargo build -p libsecretspec
@@ -92,8 +91,8 @@ cp "$TARGET/debug/libsecretspec.a" "$LIBDIR/"
 NATIVE_LIBS="$(cargo rustc -q -p libsecretspec --crate-type staticlib -- \
   --print native-static-libs 2>&1 | sed -n 's/^note: native-static-libs: //p' | tail -1)"
 
-cabal build --extra-lib-dirs="$LIBDIR" --ghc-options="-optl${NATIVE_LIBS// / -optl}"
-cabal test  --extra-lib-dirs="$LIBDIR" --ghc-options="-optl${NATIVE_LIBS// / -optl}"
+cabal build -f-use-pkg-config --extra-lib-dirs="$LIBDIR" --ghc-options="-optl${NATIVE_LIBS// / -optl}"
+cabal test -f-use-pkg-config --extra-lib-dirs="$LIBDIR" --ghc-options="-optl${NATIVE_LIBS// / -optl}"
 ```
 
 ### Linking with pkg-config (0.19+)
@@ -105,7 +104,8 @@ Install one library type with [cargo-c](https://github.com/lu-zero/cargo-c):
 bash libsecretspec/scripts/cinstall.sh "$PREFIX" static
 ```
 
-Then use the same Cabal flag for either type:
+SDK releases after 0.22.0 enable `pkg-config` by default. The explicit flag
+works with older releases too.
 
 ```bash
 cd secretspec-hs
@@ -115,3 +115,8 @@ PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" cabal test  -f use-pkg-config
 
 A shared install in a non-system prefix also requires `PREFIX/lib` in the
 platform's runtime library search path.
+
+From the repository root, create a source tarball with
+`bash scripts/haskell-sdist.sh secretspec-hs/dist-newstyle/sdist`. The script
+copies the shared conformance fixtures into the package so `cabal test` works
+from the unpacked tarball.

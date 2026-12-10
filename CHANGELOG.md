@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Haskell SDK locates `libsecretspec` through `pkg-config` by default.
+  Pass `-f-use-pkg-config` when supplying library directories and linker flags manually.
+
 - `secretspec run` preserves the child command's exit status when the Unix
   signal-forwarding thread exits during shutdown.
 

@@ -858,6 +858,13 @@ rather than only the referenced field.
 
 ### run
 
+<VersionCompatibility version="0.23" kind="changed">
+For dynamic issuance, `run` removes inherited variables used during issuer
+authentication before applying declared application secrets. This includes
+variables read by a provider supplying the issuer's credentials. The initial
+implementation has a test issuer only. See [dynamic issuer authorization](/reference/configuration/#dynamic-issuer-authorization).
+</VersionCompatibility>
+
 <VersionCompatibility version="0.21" kind="changed">
 On Unix, inline secrets are passed as exact environment bytes, including
 non-UTF-8 values. NUL bytes are rejected before starting the command. Other

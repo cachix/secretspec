@@ -1,4 +1,4 @@
-use crate::config::{Config, GlobalConfig, GlobalDefaults, Profile as ConfigProfile, Project};
+use crate::config::{Config, GlobalConfig, Profile as ConfigProfile, Project};
 use crate::prompt::CheckedPrompt;
 #[cfg(feature = "kubernetes")]
 use crate::provider::kubernetes::{KubernetesKind, KubernetesProvider};
@@ -1436,17 +1436,7 @@ pub fn main() -> Result<()> {
 
                         // Load or create config
                         let mut config =
-                            GlobalConfig::load()
-                                .into_diagnostic()?
-                                .unwrap_or(GlobalConfig {
-                                    defaults: GlobalDefaults {
-                                        retry: None,
-                                        provider: None,
-                                        profile: None,
-                                        providers: None,
-                                    },
-                                    audit: None,
-                                });
+                            GlobalConfig::load().into_diagnostic()?.unwrap_or_default();
 
                         // Initialize providers map if needed
                         if config.defaults.providers.is_none() {

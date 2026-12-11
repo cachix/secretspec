@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Dynamic issuance requires a user-global grant for the issuer, its credential
+  sources, and the requested target. `secretspec run` removes inherited
+  bootstrap variables before it applies the application's declared secrets.
+
+- Resolution reports can mark a provider field as `issuable` when its declaration
+  has been checked without creating a credential.
+
 ### Fixed
 
 - The Haskell SDK locates `libsecretspec` through `pkg-config` by default.

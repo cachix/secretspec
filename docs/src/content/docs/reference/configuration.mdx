@@ -743,6 +743,35 @@ $ export BWS_ACCESS_TOKEN="0.your-access-token..."
 $ secretspec check
 ```
 
+### Dynamic issuer authorization
+
+<VersionCompatibility version="0.23" />
+
+A dynamic issuer can mint a credential for a role, audience, or other target.
+To authorize issuance, pin the issuer URI and its credential sources under
+`[defaults.providers]` in the user-global config. Add an `[issuance.<alias>]`
+table for the same alias. The initial implementation has a test issuer only.
+
+```toml title="~/.config/secretspec/config.toml"
+# SecretSpec 0.23+, for an issuer already configured as "deploy"
+[issuance.deploy]
+targets = ["release"]
+ambient_env = ["DEPLOY_IDENTITY_TOKEN"]
+```
+
+`targets` lists exact provider-defined target identifiers. An empty list grants
+no access. The project selects a target through its existing `ref` or `refs`.
+SecretSpec checks every requested issuer, target, and credential source before
+reading bootstrap credentials. A project override must match the pinned URI
+and credential mappings, including the definition of any credential-source alias.
+
+`ambient_env` lists inherited variables the issuer may read directly during
+authentication. It defaults to an empty list. A configured credential can also
+come from `env`, `systemd-credential`, or `file`. File sources require an
+absolute directory and an explicit item reference. When spawning the child,
+SecretSpec removes the inherited variables used by either the issuer or its
+credential sources, then applies the application's declared values.
+
 ### Audit Logging
 
 secretspec records every secret access to a local [audit log](/concepts/audit/).

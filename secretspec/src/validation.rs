@@ -27,6 +27,8 @@ pub struct ValidatedSecrets {
     /// Files retained by this result and its resolved-value clones.
     #[doc(hidden)]
     pub(crate) temp_files: Vec<SecretFile>,
+    /// Keeps issued generations alive through the child process lifetime.
+    pub(crate) issued: Vec<crate::provider::acquisition::IssuedGenerations>,
     /// Logical bytes captured before materialization and scope filtering. Never reported.
     pub(crate) redactions: Vec<SecretBytes>,
     /// Provider-reported absolute validity bound of the secret itself.

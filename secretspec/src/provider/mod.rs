@@ -83,9 +83,11 @@
 //! }
 //! ```
 
+pub(crate) mod acquisition;
 mod address;
 mod async_provider;
 mod base;
+pub(crate) mod bootstrap;
 mod catalog;
 mod credentials;
 mod sync_provider;

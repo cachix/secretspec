@@ -94,6 +94,32 @@
       },
       "type": "object"
     },
+    "IssuancePolicy": {
+      "additionalProperties": false,
+      "description": "Operator authorization for one dynamic issuer alias (0.23+).",
+      "properties": {
+        "ambient_env": {
+          "description": "Inherited variables the issuer may read during authentication (0.23+).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "targets": {
+          "description": "Exact provider-defined acquisition targets allowed for this alias (0.23+).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "type": "object"
+    },
     "NativeAddress": {
       "additionalProperties": false,
       "description": "Provider-native coordinates for one secret. Routing follows the selected provider chain; supported coordinates depend on the provider.",
@@ -327,6 +353,13 @@
       ],
       "default": {},
       "description": "Default settings"
+    },
+    "issuance": {
+      "additionalProperties": {
+        "$ref": "#/definitions/IssuancePolicy"
+      },
+      "description": "Dynamic issuance permissions keyed by a user-global provider alias (0.23+).",
+      "type": "object"
     }
   },
   "title": "SecretSpec user configuration",

@@ -61,6 +61,10 @@ pub struct SecretResolution {
     /// retains a generated value. A required secret backed by a store that keeps
     /// what it mints is reported `missing_required` until a pass provisions it.
     pub generated: bool,
+    /// Resolving this value (or one of its dependencies) requires issuance.
+    /// A structural inspection has run without acquiring credentials.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub issuable: bool,
     /// Whether the value was derived from other declared secrets. The field's
     /// historical internal name covers templates, conversions, and selections.
     /// Internal provenance used by human-readable output and the value-carrying
@@ -169,7 +173,9 @@ impl ResolutionReport {
                 ResolutionStatus::Resolved => {
                     // Same provenance order as `resolve_impl`'s `ResolvedSource`
                     // mapping; the flags are mutually exclusive.
-                    if s.generated {
+                    if s.issuable {
+                        "issuable  unchecked".to_string()
+                    } else if s.generated {
                         "ok        will generate".to_string()
                     } else if s.default_applied {
                         "ok        default value".to_string()
@@ -225,6 +231,7 @@ mod tests {
                     source_provider: None,
                     default_applied: false,
                     generated: false,
+                    issuable: false,
                     composed: false,
                     derivation: None,
                     as_path: false,
@@ -236,6 +243,7 @@ mod tests {
                     source_provider: Some("keyring://".to_string()),
                     default_applied: false,
                     generated: false,
+                    issuable: false,
                     composed: false,
                     derivation: None,
                     as_path: false,
@@ -247,6 +255,7 @@ mod tests {
                     source_provider: None,
                     default_applied: false,
                     generated: true,
+                    issuable: false,
                     composed: false,
                     derivation: None,
                     as_path: false,
@@ -258,6 +267,7 @@ mod tests {
                     source_provider: None,
                     default_applied: true,
                     generated: false,
+                    issuable: false,
                     composed: false,
                     derivation: None,
                     as_path: false,
@@ -269,6 +279,7 @@ mod tests {
                     source_provider: None,
                     default_applied: false,
                     generated: false,
+                    issuable: false,
                     composed: false,
                     derivation: None,
                     as_path: false,
@@ -331,6 +342,7 @@ mod tests {
                 source_provider: None,
                 default_applied: false,
                 generated: false,
+                issuable: false,
                 composed: false,
                 derivation: None,
                 as_path: true,

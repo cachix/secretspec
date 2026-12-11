@@ -83,6 +83,7 @@
 //! }
 //! ```
 
+pub(crate) mod acquisition;
 mod address;
 mod async_provider;
 mod base;

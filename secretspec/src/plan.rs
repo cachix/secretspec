@@ -21,7 +21,7 @@ use crate::config::{NativeAddress, Secret, SecretEncoding, SecretExtract};
 use crate::error::{Result, SecretSpecError};
 use crate::provider::OwnedAddress;
 use crate::secrets::Secrets;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The resolved primary store: the raw spec used to build it, plus its resolved
 /// URI for display.
@@ -141,6 +141,7 @@ pub(crate) struct PlannedSecret {
     /// value is derived from other secrets, so there is no store to consult
     /// and consumers must decide what a routeless secret means for them.
     pub route: Option<Route>,
+    pub projection: Option<crate::provider::acquisition::Projection>,
 }
 
 impl PlannedSecret {
@@ -274,7 +275,41 @@ pub(crate) struct ResolutionPlan {
     pub secrets: Vec<PlannedSecret>,
 }
 
+/// The targets for one issuer client. Each projection maps a declared name to a field.
+pub(crate) struct PlannedIssuance<'a> {
+    pub uri: &'a str,
+    pub targets: BTreeMap<&'a str, Vec<(&'a str, &'a str)>>,
+}
+
 impl ResolutionPlan {
+    /// An alias gets one authenticated client. The target key has meaning only
+    /// inside that client and this resolution, even if another alias has the same URI.
+    pub(crate) fn issuances(&self) -> BTreeMap<&str, PlannedIssuance<'_>> {
+        let mut issuances = BTreeMap::new();
+        for secret in &self.secrets {
+            let Some(projection) = &secret.projection else {
+                continue;
+            };
+            let primary = secret
+                .route
+                .as_ref()
+                .and_then(|route| route.primary.as_ref())
+                .expect("dynamic projections have explicit routes");
+            let group = issuances
+                .entry(primary.spec.as_str())
+                .or_insert_with(|| PlannedIssuance {
+                    uri: &primary.uri,
+                    targets: BTreeMap::new(),
+                });
+            group
+                .targets
+                .entry(&projection.target)
+                .or_default()
+                .push((&secret.name, &projection.field));
+        }
+        issuances
+    }
+
     /// Primary-store groups in first-seen order: each pairs a primary spec
     /// (`None` = default provider) with the planned secrets fetched together.
     /// Derived from each secret's [`Route::group_key`] on demand, so grouping
@@ -285,6 +320,9 @@ impl ResolutionPlan {
         let mut groups: Vec<(Option<&str>, Vec<&PlannedSecret>)> = Vec::new();
         let mut group_index: HashMap<Option<&str>, usize> = HashMap::new();
         for secret in &self.secrets {
+            if secret.projection.is_some() {
+                continue;
+            }
             // Composed secrets have no route, so nothing fetches them.
             let Some(route) = &secret.route else {
                 continue;
@@ -509,11 +547,31 @@ impl Secrets {
         } else {
             Some(self.route_for(&secret.config, override_spec)?)
         };
-        let planned = PlannedSecret {
+        let mut planned = PlannedSecret {
             name,
             secret: secret.clone(),
             route,
+            projection: None,
         };
+        if let Some(primary) = planned
+            .route
+            .as_ref()
+            .and_then(|route| route.primary.as_ref())
+            && let Some(issuer) = crate::provider::acquisition::registration(&primary.uri)
+        {
+            let url = crate::provider::provider_url_from_spec(&primary.uri)?;
+            crate::provider::reject_uri_credential(&url)?;
+            let address =
+                self.address_for_spec(&planned, Some(&primary.spec), self.project_name(), profile)?;
+            let projection = (issuer.plan)(&url, address.as_address())?;
+            if !issuer.outputs.contains(&projection.field.as_str()) {
+                return Err(SecretSpecError::ProviderOperationFailed(format!(
+                    "unknown issuer output for '{}'",
+                    planned.name
+                )));
+            }
+            planned.projection = Some(projection);
+        }
         self.refuse_cache_overlapping_source(&planned, profile)?;
         Ok(planned)
     }
@@ -629,7 +687,21 @@ impl Secrets {
         // constructed — a resolved URI has lost it), resolves the URI for
         // display, and validates any `credentials` (unknown source, one-hop)
         // up front — all pure map lookups.
+        let declared = config.providers.as_deref().unwrap_or_default();
+        if declared.len() > 1 && declared.iter().any(|spec| self.is_issuer(spec)) {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "dynamic acquisitions do not support provider fallback".into(),
+            ));
+        }
         if let Some(spec) = override_spec {
+            if declared.first() != Some(spec)
+                && (self.is_issuer(spec)
+                    || declared.first().is_some_and(|first| self.is_issuer(first)))
+            {
+                return Err(SecretSpecError::ProviderOperationFailed(
+                    "a provider override cannot change a dynamic acquisition route".into(),
+                ));
+            }
             if let Some(alias) = self.cached_alias(spec) {
                 return self.cached_route(spec, alias);
             }
@@ -679,10 +751,15 @@ impl Secrets {
                 })
             }
             _ => {
-                if let Some(spec) = self.configured_default_provider_spec()
-                    && let Some(alias) = self.cached_alias(&spec)
-                {
-                    return self.cached_route(&spec, alias);
+                if let Some(spec) = self.configured_default_provider_spec() {
+                    if self.is_issuer(&spec) {
+                        return Err(SecretSpecError::ProviderOperationFailed(
+                            "select a dynamic issuer in the secret's providers route".into(),
+                        ));
+                    }
+                    if let Some(alias) = self.cached_alias(&spec) {
+                        return self.cached_route(&spec, alias);
+                    }
                 }
                 Ok(Route {
                     primary: None,
@@ -752,6 +829,15 @@ impl Secrets {
             (alias.fallback().to_vec(), source_uris)
         };
         let cache_uri = self.resolve_one_provider(cache.provider())?;
+        if source_uris
+            .iter()
+            .chain(std::iter::once(&cache_uri))
+            .any(|uri| crate::provider::acquisition::registration(uri).is_some())
+        {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "dynamic generations cannot use a storage cache".into(),
+            ));
+        }
         // SOPS deletion can reveal an older layout's copy. Supporting direct
         // deletion does not yet make those fallback reads safe for caching.
         if crate::provider::provider_display_name_for_spec(&cache_uri) == "sops" {

@@ -1394,15 +1394,15 @@ fn warn_primary_provider_failure(display_uri: Option<&str>, err: &SecretSpecErro
 
 /// Whether a resolution pass may produce side effects and persist secrets.
 ///
-/// A resolution pass always queries providers to learn what is present, but the
-/// two value-free entry points ([`Secrets::report`], [`Secrets::resolve_without_values`])
-/// must not change anything as a side effect of reading. This flag gates the two
-/// mutating steps of a pass so those entry points can share the exact same
-/// resolution logic without inheriting its side effects.
+/// Value-free operations can inspect a stored value or validate an issuer's
+/// projection. Only a child-owning run may dispatch an acquisition.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Materialize {
+    /// Preserve ordinary check behavior on stored-only plans. A plan containing
+    /// an issuer gets a structural, value-free check of the complete graph.
+    Check,
     /// Full pass: mint-and-store a missing generatable secret and write each
-    /// `as_path` secret to the selected file storage. Backs `validate()`/`resolve()`/`check`.
+    /// `as_path` secret to the selected file storage. Backs `validate()` and `resolve()`.
     Values,
     /// A byte-returning read that cannot materialize files, generate secrets
     /// or mutate caches. Only the requested name and its dependencies are planned.
@@ -1410,6 +1410,10 @@ enum Materialize {
     /// Full pass for `run`: the same materialization as `Values`, plus secure
     /// controlling-terminal input for declarations with `prompt = true`.
     Run,
+    /// An interactive resolver read may prompt for stored values. It cannot
+    /// take ownership of an issuance on behalf of its caller.
+    #[cfg(feature = "cli")]
+    IpcPrompt,
     /// Value-free pass: never write a generated secret back to a provider and
     /// never persist a secret to disk. A generatable-but-absent secret is
     /// reported as it *would* resolve, without minting it — unless it is
@@ -1425,11 +1429,16 @@ impl Materialize {
     }
 
     fn refreshes_cache(self) -> bool {
-        matches!(self, Self::Values | Self::Run)
+        self == Self::Values || self.prompts()
     }
 
     fn prompts(self) -> bool {
-        self == Self::Run
+        match self {
+            Self::Run => true,
+            #[cfg(feature = "cli")]
+            Self::IpcPrompt => true,
+            _ => false,
+        }
     }
 }
 
@@ -1456,6 +1465,7 @@ struct ResolutionExecution<'secrets, 'plan, 'filter, 'addresses> {
     resolution: Vec<SecretResolution>,
     group_uris: HashMap<Option<&'plan str>, String>,
     fetched_values: HashMap<String, ProviderValue>,
+    issued: Vec<crate::provider::acquisition::IssuedGenerations>,
     secret_expiries: HashMap<String, u64>,
     refreshes: HashMap<String, u64>,
     revisions: HashMap<String, secretspec_ipc::Revision>,
@@ -1503,6 +1513,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
             resolution: Vec::new(),
             group_uris: HashMap::new(),
             fetched_values: HashMap::new(),
+            issued: Vec::new(),
             secret_expiries: HashMap::new(),
             refreshes: HashMap::new(),
             revisions: HashMap::new(),
@@ -1577,6 +1588,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                 resolution: Vec::new(),
                 temp_files: Vec::new(),
                 redactions: Vec::new(),
+                issued: Vec::new(),
                 secret_expiries: HashMap::new(),
                 refreshes: HashMap::new(),
                 revisions: HashMap::new(),
@@ -1590,9 +1602,29 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                 "cannot return a file-backed secret from an inline read".into(),
             ));
         }
+        let has_issuer = self
+            .plan
+            .secrets
+            .iter()
+            .any(|secret| secret.projection.is_some());
+        if self.materialize == Materialize::Check {
+            self.materialize = if has_issuer {
+                Materialize::None
+            } else {
+                Materialize::Values
+            };
+        }
+        if has_issuer && !matches!(self.materialize, Materialize::None | Materialize::Run) {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "dynamic credentials require a lifecycle owner; use secretspec run".into(),
+            ));
+        }
         self.read_cached_values();
         self.fetch_primary_values()?;
         self.fetch_fallback_values();
+        if has_issuer && self.materialize == Materialize::Run {
+            self.acquire_dynamic_values()?;
+        }
         self.resolve_provider_backed_values()?;
         self.resolve_derived_values()?;
         self.finish()
@@ -1610,6 +1642,24 @@ impl<'secrets, 'plan, 'filter, 'addresses>
             self.cached_uris.insert(name.clone(), uri);
             self.fetched_values.insert(name, value);
         }
+    }
+
+    fn acquire_dynamic_values(&mut self) -> Result<()> {
+        for (alias, group) in self.plan.issuances() {
+            let issuer =
+                crate::provider::acquisition::registration(group.uri).expect("planned issuer");
+            let url = crate::provider::provider_url_from_spec(group.uri)?;
+            let credentials = self
+                .manager
+                .resolve_provider_credentials(alias, &self.plan.profile)?;
+            let client = (issuer.authenticate)(&url, credentials)?;
+            let (owner, values) = issuer.acquire(client, group.targets)?;
+            self.issued.push(owner);
+            self.fetched_values.extend(values);
+            self.group_uris
+                .insert(Some(alias), crate::audit::redact_uri_strict(group.uri));
+        }
+        Ok(())
     }
 
     fn fetch_primary_values(&mut self) -> Result<()> {
@@ -1797,6 +1847,9 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                     }
                     status = ResolutionStatus::Resolved;
                 }
+                None if planned.projection.is_some() && self.materialize == Materialize::None => {
+                    status = ResolutionStatus::Resolved;
+                }
                 None => {
                     let primary_failed = self.failed_primary_uris.contains_key(&primary_uri);
 
@@ -1956,6 +2009,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                 source_provider,
                 default_applied,
                 generated,
+                issuable: planned.projection.is_some() && !materialize.values(),
                 composed: false,
                 derivation: None,
                 as_path: planned.as_path(),
@@ -2010,12 +2064,26 @@ impl<'secrets, 'plan, 'filter, 'addresses>
             .iter()
             .map(|entry| (entry.name.clone(), entry.status.clone()))
             .collect();
+        let mut unchecked: HashSet<String> = self
+            .resolution
+            .iter()
+            .filter(|entry| entry.issuable)
+            .map(|entry| entry.name.clone())
+            .collect();
         for planned in ordered {
             let dependencies_resolved = planned
                 .dependencies()
                 .iter()
                 .all(|dependency| statuses.get(*dependency) == Some(&ResolutionStatus::Resolved));
 
+            let issuable = dependencies_resolved
+                && planned
+                    .dependencies()
+                    .iter()
+                    .any(|name| unchecked.contains(*name));
+            if issuable {
+                unchecked.insert(planned.name.clone());
+            }
             if dependencies_resolved {
                 // Stored typed values depend on credentials just as derived
                 // values depend on their inputs. Preserve the earlier of the
@@ -2044,6 +2112,14 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                 let fetched =
                     statuses.get(planned.name.as_str()) == Some(&ResolutionStatus::Resolved);
                 if fetched && dependencies_resolved {
+                    if issuable
+                        && let Some(entry) = self
+                            .resolution
+                            .iter_mut()
+                            .find(|entry| entry.name == planned.name)
+                    {
+                        entry.issuable = true;
+                    }
                     if self.materialize.values() {
                         self.finalize_typed_stored(planned)?;
                     }
@@ -2065,6 +2141,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                         .find(|entry| entry.name == planned.name)
                     {
                         entry.status = status.clone();
+                        entry.issuable = false;
                     }
                     statuses.insert(planned.name.clone(), status);
                 }
@@ -2139,6 +2216,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                 source_provider: None,
                 default_applied: false,
                 generated: false,
+                issuable,
                 composed: true,
                 derivation: Some(derivation),
                 as_path: planned.as_path(),
@@ -2475,6 +2553,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                 resolution: self.resolution,
                 temp_files: self.temp_files,
                 redactions: self.redactions.unwrap_or_default(),
+                issued: self.issued,
                 secret_expiries: self.secret_expiries,
                 refreshes: self.refreshes,
                 revisions: self.revisions,
@@ -3720,6 +3799,11 @@ impl Secrets {
     /// Planned execution may unwrap only the inline form into its authoritative
     /// URI; a fallback-based cached alias remains a complete multi-store route.
     fn ensure_provider_use_allowed(&self, spec: &str, allow_inline_cached: bool) -> Result<()> {
+        if self.is_issuer(spec) {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "dynamic issuers do not support storage operations".into(),
+            ));
+        }
         if self
             .cached_alias(spec)
             .is_some_and(|alias| !allow_inline_cached || alias.authoritative_uri().is_none())
@@ -4083,6 +4167,11 @@ impl Secrets {
             // so gate the resolved spec's scheme against the registry here:
             // a typo'd scheme should fail at plan time, not surface later as
             // a construction failure a fallback chain downgrades to a warning.
+            if crate::provider::acquisition::registration(&resolved).is_some() {
+                return Err(SecretSpecError::ProviderOperationFailed(
+                    "a dynamic issuer cannot supply bootstrap credentials".into(),
+                ));
+            }
             let known = crate::provider::spec_names_known_provider(&resolved).map_err(context)?;
             if !known {
                 return Err(SecretSpecError::ProviderOperationFailed(format!(
@@ -4963,6 +5052,17 @@ impl Secrets {
     pub(crate) fn cached_alias(&self, spec: &str) -> Option<&ProviderAlias> {
         self.lookup_provider_alias_entry(spec)
             .filter(|alias| alias.is_cached())
+    }
+
+    pub(crate) fn is_issuer(&self, spec: &str) -> bool {
+        if crate::provider::acquisition::ISSUERS.is_empty() {
+            return false;
+        }
+        let uri = self
+            .lookup_provider_alias_entry(spec)
+            .and_then(ProviderAlias::authoritative_uri)
+            .unwrap_or(spec);
+        crate::provider::acquisition::registration(uri).is_some()
     }
 
     pub(crate) fn resolve_provider_spec(&self, spec: String) -> String {
@@ -6264,13 +6364,23 @@ impl Secrets {
         profile: Option<String>,
         interactive: bool,
     ) -> Result<ValidatedSecrets> {
+        self.ensure_secrets_with(provider_arg, profile, interactive, Materialize::Values)
+    }
+
+    fn ensure_secrets_with(
+        &self,
+        provider_arg: Option<String>,
+        profile: Option<String>,
+        interactive: bool,
+        mode: Materialize,
+    ) -> Result<ValidatedSecrets> {
         let profile_display = self.resolve_profile_name(profile.as_deref());
 
         // First validate to see what's missing. Use the non-auditing variant:
         // the caller that owns this operation (`check`, `run`) records its own
         // audit event, so re-validating here must not emit another `Check`. This
         // is the value-injecting path (`run`), so it materializes fully.
-        let validation_result = self.validate_audited(false, Materialize::Values)?;
+        let validation_result = self.validate_audited(false, mode)?;
 
         match validation_result {
             Ok(valid_secrets) => Ok(valid_secrets),
@@ -6427,7 +6537,7 @@ impl Secrets {
                     // Re-validate to get the updated results
                     // Re-validate after prompting; still part of the same
                     // operation, so do not emit another `Check` event.
-                    match self.validate_audited(false, Materialize::Values)? {
+                    match self.validate_audited(false, mode)? {
                         Ok(valid_secrets) => Ok(valid_secrets),
                         Err(still_errors) => Err(validation_failure(still_errors)),
                     }
@@ -6494,8 +6604,8 @@ impl Secrets {
         )?;
 
         // Validate and display results
-        // The read is audited inside `validate()`, so no bulk event here.
-        match self.validate()? {
+        // The validation pass records the bulk read audit.
+        match self.validate_audited(true, Materialize::Check)? {
             Ok(valid) => {
                 self.display_validation_success(out, &valid)?;
                 // All secrets present - return early without re-validating
@@ -6504,7 +6614,7 @@ impl Secrets {
             Err(errors) => {
                 self.display_validation_errors(out, &errors)?;
                 // Missing secrets - prompt if interactive (and not no_prompt) and re-validate
-                self.ensure_secrets(None, None, !no_prompt)
+                self.ensure_secrets_with(None, None, !no_prompt, Materialize::Check)
             }
         }
     }
@@ -6522,11 +6632,20 @@ impl Secrets {
             .iter()
             .map(|(name, _)| name)
             .collect::<HashSet<_>>();
+        let issuable: HashSet<_> = valid
+            .resolution
+            .iter()
+            .filter(|entry| entry.issuable)
+            .map(|entry| entry.name.as_str())
+            .collect();
         let missing_optional: HashSet<&String> = valid.missing_optional.iter().collect();
 
         for (name, config) in &self.effective_secrets(&valid.resolved.profile)? {
             let label = format_secret_label(name, config.description.as_deref());
-            if missing_optional.contains(&name) {
+            if issuable.contains(name.as_str()) {
+                found_count += 1;
+                writeln!(out, "{} {} (issuable, unchecked)", "○".blue(), label)?;
+            } else if missing_optional.contains(&name) {
                 optional_count += 1;
                 writeln!(out, "{} {} {}", "○".blue(), label, "(optional)".blue())?;
             } else if config.default.is_some() && default_names.contains(&name) {
@@ -6568,6 +6687,13 @@ impl Secrets {
             .map(|(name, _)| name)
             .collect::<HashSet<_>>();
 
+        let issuable: HashSet<_> = errors
+            .resolution
+            .iter()
+            .filter(|entry| entry.issuable)
+            .map(|entry| entry.name.as_str())
+            .collect();
+
         for (name, config) in &self.effective_secrets(&errors.profile)? {
             let label = format_secret_label(name, config.description.as_deref());
             if errors.missing_required.contains(name) {
@@ -6578,7 +6704,9 @@ impl Secrets {
                 writeln!(out, "{} {} {}", "○".blue(), label, "(optional)".blue())?;
             } else {
                 found_count += 1;
-                if default_names.contains(name) {
+                if issuable.contains(name.as_str()) {
+                    writeln!(out, "{} {} (issuable, unchecked)", "○".blue(), label)?;
+                } else if default_names.contains(name) {
                     writeln!(
                         out,
                         "{} {} {}",
@@ -7382,7 +7510,7 @@ impl Secrets {
         interactive: bool,
     ) -> Result<OwnedNamedResolution> {
         let materialize = if interactive {
-            Materialize::Run
+            Materialize::IpcPrompt
         } else {
             Materialize::Values
         };
@@ -8254,8 +8382,8 @@ impl Secrets {
             )));
         }
 
-        // Resolve all secrets for this invocation. `Materialize::Run` is the
-        // only mode allowed to ask for an explicitly `prompt = true` value;
+        // Resolve all secrets for this invocation. Run mode may acquire dynamic
+        // credentials and ask for an explicitly `prompt = true` value;
         // the prompt backend uses the controlling terminal and leaves the
         // child's inherited stdin untouched.
         // `validation_result` owns the temp files for `as_path` secrets and
@@ -8345,6 +8473,10 @@ impl Secrets {
         // and any signal received in a post-spawn setup window would be lost.
         #[cfg(unix)]
         let mut signal_forwarder = ChildSignalForwarder::prepare()?;
+
+        for issuance in &validation_result.issued {
+            issuance.check_expiration()?;
+        }
 
         if let Some(matcher) = matcher {
             let status = crate::redaction::run(cmd, matcher, |spawned| {

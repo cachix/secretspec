@@ -22,7 +22,7 @@ configuration conventions.
 | URI | `openbao://[namespace@]host[:port][/mount][?options]` |
 | Access | Read, write, and delete; secret references are read-only |
 | Best for | Open-source, policy-controlled secret infrastructure |
-| Authentication | Token, AppRole, or JWT/OIDC |
+| Authentication | Token, AppRole, JWT/OIDC, or Kubernetes (0.23+) |
 | Build feature | `openbao` (0.17+) |
 | Default storage | KV path `secretspec/{project}/{profile}/{key}`, field `value` |
 
@@ -109,7 +109,7 @@ boundary, such as a tightly controlled Agent host and network constraints.
 
 <VersionCompatibility version="0.18" />
 
-AppRole and JWT methods mounted somewhere other than their defaults can be
+AppRole, JWT, and Kubernetes methods mounted somewhere other than their defaults can be
 selected with `?auth_mount=`. The value is relative to `/v1/auth`:
 
 ```text
@@ -137,6 +137,26 @@ SecretSpec role still takes precedence.
   server-configured `default_role` (0.18+)
 - `?audience=`, `BAO_JWT_AUDIENCE`, or `VAULT_JWT_AUDIENCE`
 
+### Kubernetes authentication {/* #kubernetes-authentication-023 */}
+
+<VersionCompatibility version="0.23" />
+
+Select Kubernetes with `?auth=kubernetes`. The provider performs the
+`auth/kubernetes/login` exchange itself, sending the pod's ServiceAccount token
+and an OpenBao role. The token is read from
+`/var/run/secrets/kubernetes.io/serviceaccount/token`, or from the file named by
+`BAO_K8S_TOKEN_FILE` (falling back to `VAULT_K8S_TOKEN_FILE`), for example a
+projected token with a narrower audience.
+
+Unlike JWT, the Kubernetes method has no `default_role`, so a role is required:
+
+- `?role=`, `BAO_K8S_ROLE`, or `VAULT_K8S_ROLE`
+
+```text
+openbao://bao.example.com:8200/secret?auth=kubernetes&role=my-app
+openbao://bao.example.com:8200/secret?auth=kubernetes&auth_mount=k8s-prod&role=my-app
+```
+
 ## Provider credentials
 
 <ProviderCredentials provider="openbao" />
@@ -156,8 +176,9 @@ openbao://[namespace@]host[:port][/mount][?key=value&...]
 - `?auth=approle`: Use AppRole authentication (default: `token`)
 - `?auth=jwt`: Use JWT/OIDC authentication; a server-configured `default_role`
   can supply the role when using SecretSpec 0.18+
-- `?auth_mount=` (0.18+): Non-default AppRole or JWT mount beneath `/v1/auth`
-- `?role=`: OpenBao role for JWT auth
+- `?auth=kubernetes` (0.23+): Use Kubernetes ServiceAccount authentication
+- `?auth_mount=` (0.18+): Non-default AppRole, JWT, or Kubernetes mount beneath `/v1/auth`
+- `?role=`: OpenBao role for JWT auth; required for Kubernetes auth (0.23+)
 - `?audience=`: Audience requested from the CI OIDC issuer
 - `?kv=1`: Use KV v1 (default: v2)
 - `?tls=false`: Disable TLS for development servers
@@ -180,6 +201,8 @@ openbao://bao.example.com:8200/secret?auth=approle&auth_mount=platform-approle
 openbao://bao.example.com:8200/secret?auth=jwt&role=ci
 # SecretSpec 0.18+, with default_role configured on the JWT auth mount
 openbao://bao.example.com:8200/secret?auth=jwt
+# SecretSpec 0.23+
+openbao://bao.example.com:8200/secret?auth=kubernetes&role=my-app
 ```
 
 ### Project configuration

@@ -19,7 +19,7 @@ secrets engine.
 | URI | `vault://[namespace@]host[:port][/mount][?options]` |
 | Access | Read, write, and delete (0.17+); secret references are read-only |
 | Best for | Self-managed, policy-controlled secret infrastructure |
-| Authentication | Token or AppRole; JWT/OIDC (0.17+) |
+| Authentication | Token or AppRole; JWT/OIDC (0.17+); Kubernetes (0.23+) |
 | Build feature | `vault` |
 | Default storage | KV path `secretspec/{project}/{profile}/{key}`, field `value` |
 
@@ -92,7 +92,7 @@ boundary, such as a tightly controlled Agent host and network constraints.
 
 <VersionCompatibility version="0.18" />
 
-AppRole and JWT methods mounted somewhere other than their defaults can be
+AppRole, JWT, and Kubernetes methods mounted somewhere other than their defaults can be
 selected with `?auth_mount=`. The value is relative to `/v1/auth`:
 
 ```text
@@ -125,6 +125,25 @@ variable:
 - `?audience=` or `VAULT_JWT_AUDIENCE`, matched against the role's
   `bound_audiences`
 
+### Kubernetes authentication {/* #kubernetes-authentication-023 */}
+
+<VersionCompatibility version="0.23" />
+
+Select Kubernetes with `?auth=kubernetes`. The provider performs the
+`auth/kubernetes/login` exchange itself, sending the pod's ServiceAccount token
+and a Vault role. The token is read from
+`/var/run/secrets/kubernetes.io/serviceaccount/token`, or from the file named by
+`VAULT_K8S_TOKEN_FILE` (for example, a projected token with a narrower audience).
+
+Unlike JWT, the Kubernetes method has no `default_role`, so a role is required:
+
+- `?role=` or `VAULT_K8S_ROLE`
+
+```text
+vault://vault.example.com:8200/secret?auth=kubernetes&role=my-app
+vault://vault.example.com:8200/secret?auth=kubernetes&auth_mount=k8s-prod&role=my-app
+```
+
 ## Provider credentials
 
 <ProviderCredentials provider="vault" />
@@ -143,8 +162,9 @@ vault://[namespace@]host[:port][/mount][?key=value&...]
 - `?auth=approle`: Use AppRole authentication (default: `token`)
 - `?auth=jwt` (0.17+): Use JWT/OIDC authentication; a server-configured
   `default_role` can supply the role when using SecretSpec 0.18+
-- `?auth_mount=` (0.18+): Non-default AppRole or JWT mount beneath `/v1/auth`
-- `?role=` (0.17+): Vault role for JWT auth (or `VAULT_JWT_ROLE`)
+- `?auth=kubernetes` (0.23+): Use Kubernetes ServiceAccount authentication
+- `?auth_mount=` (0.18+): Non-default AppRole, JWT, or Kubernetes mount beneath `/v1/auth`
+- `?role=` (0.17+): Vault role for JWT auth (or `VAULT_JWT_ROLE`); required for Kubernetes auth (0.23+, or `VAULT_K8S_ROLE`)
 - `?audience=` (0.17+): OIDC audience (or `VAULT_JWT_AUDIENCE`)
 - `?kv=1`: Use KV v1 (default: v2)
 - `?tls=false`: Disable TLS for development servers
@@ -168,6 +188,8 @@ vault://vault.example.com:8200/secret?auth=approle&auth_mount=platform-approle
 vault://vault.example.com:8200/secret?auth=jwt&role=ci
 # SecretSpec 0.18+, with default_role configured on the JWT auth mount
 vault://vault.example.com:8200/secret?auth=jwt
+# SecretSpec 0.23+
+vault://vault.example.com:8200/secret?auth=kubernetes&role=my-app
 ```
 
 ### Project configuration

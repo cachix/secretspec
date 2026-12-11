@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Vault and OpenBao (0.23+) support Kubernetes authentication
+  (`?auth=kubernetes`). A pod logs in with its ServiceAccount token, read from
+  `/var/run/secrets/kubernetes.io/serviceaccount/token` or the file named by
+  `VAULT_K8S_TOKEN_FILE` (`BAO_K8S_TOKEN_FILE` for OpenBao). Set the Vault role
+  with `?role=` or `VAULT_K8S_ROLE` (`BAO_K8S_ROLE`), and select a non-default
+  mount with `?auth_mount=`.
+
 ### Fixed
 
 - The Haskell SDK locates `libsecretspec` through `pkg-config` by default.

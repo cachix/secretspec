@@ -8,8 +8,9 @@ use crate::config::{
     RequireReason, Resolved, SecretEncoding, SecretExtract,
 };
 use crate::error::{Result, SecretSpecError};
-use crate::plan::{PlannedSecret, ResolutionPlan, ResolvedCache, Route};
+use crate::plan::{PlannedIssuance, PlannedSecret, ResolutionPlan, ResolvedCache, Route};
 use crate::prompt::CheckedPrompt;
+use crate::provider::bootstrap::{BootstrapEnvironment, BootstrapSource};
 use crate::provider::{
     Address, OwnedAddress, ProducedValuePersistence, Provider as ProviderTrait,
     ProviderCredentials, ProviderValue, same_storage_container,
@@ -1444,6 +1445,13 @@ impl Materialize {
 
 type ExecutionResult = Result<std::result::Result<ValidatedSecrets, ValidationErrors>>;
 
+struct AuthorizedIssuance<'a, 'config> {
+    alias: &'a str,
+    group: PlannedIssuance<'a>,
+    policy: &'config crate::config::IssuancePolicy,
+    sources: HashMap<String, BootstrapSource>,
+}
+
 /// Mutable state for one resolution pass.
 ///
 /// The phase methods keep provider I/O, value decisions, composition, and
@@ -1619,12 +1627,15 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                 "dynamic credentials require a lifecycle owner; use secretspec run".into(),
             ));
         }
+        let issuances = if has_issuer && self.materialize == Materialize::Run {
+            self.manager.authorize_issuances(self.plan)?
+        } else {
+            Vec::new()
+        };
         self.read_cached_values();
         self.fetch_primary_values()?;
         self.fetch_fallback_values();
-        if has_issuer && self.materialize == Materialize::Run {
-            self.acquire_dynamic_values()?;
-        }
+        self.acquire_dynamic_values(issuances)?;
         self.resolve_provider_backed_values()?;
         self.resolve_derived_values()?;
         self.finish()
@@ -1644,16 +1655,40 @@ impl<'secrets, 'plan, 'filter, 'addresses>
         }
     }
 
-    fn acquire_dynamic_values(&mut self) -> Result<()> {
-        for (alias, group) in self.plan.issuances() {
+    fn acquire_dynamic_values(
+        &mut self,
+        issuances: Vec<AuthorizedIssuance<'plan, '_>>,
+    ) -> Result<()> {
+        for AuthorizedIssuance {
+            alias,
+            group,
+            policy,
+            sources,
+        } in issuances
+        {
             let issuer =
                 crate::provider::acquisition::registration(group.uri).expect("planned issuer");
             let url = crate::provider::provider_url_from_spec(group.uri)?;
-            let credentials = self
-                .manager
-                .resolve_provider_credentials(alias, &self.plan.profile)?;
-            let client = (issuer.authenticate)(&url, credentials)?;
-            let (owner, values) = issuer.acquire(client, group.targets)?;
+            let mut env = BootstrapEnvironment::new(&policy.ambient_env);
+            let credentials = self.manager.read_configured_credentials(
+                alias,
+                &self.plan.profile,
+                |name, source, address| {
+                    let uri = self.manager.resolve_provider_spec(source.provider.clone());
+                    let fetched = sources[name].read(address, &mut env).map_err(|_| {
+                        SecretSpecError::ProviderOperationFailed(format!(
+                            "could not read issuer credential '{name}'"
+                        ))
+                    });
+                    Ok((crate::audit::redact_uri_strict(&uri), fetched))
+                },
+            )?;
+            let client = (issuer.authenticate)(&url, credentials, &mut env).map_err(|_| {
+                SecretSpecError::ProviderOperationFailed(format!(
+                    "issuer authentication failed for alias '{alias}'"
+                ))
+            })?;
+            let (owner, values) = issuer.acquire(client, env.into_names(), group.targets)?;
             self.issued.push(owner);
             self.fetched_values.extend(values);
             self.group_uris
@@ -2879,29 +2914,6 @@ where
         .collect()
 }
 
-/// The child-process environment for `run`: the parent environment plus the
-/// resolved secrets.
-///
-/// Kept as `OsString` end to end and captured with `vars_os` (never `vars`,
-/// whose iterator panics on non-UTF-8 entries — env vars are arbitrary bytes on
-/// Unix). Unlike agent detection ([`utf8_env`]), which may safely *drop*
-/// non-UTF-8 entries, `run` must stay transparent: the child inherits every
-/// parent variable untouched, UTF-8 or not. Secrets overwrite same-named vars.
-fn child_env_from<I, S, V>(
-    vars: I,
-    secrets: S,
-) -> std::collections::HashMap<std::ffi::OsString, std::ffi::OsString>
-where
-    I: IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
-    S: IntoIterator<Item = (String, V)>,
-    V: Into<std::ffi::OsString>,
-{
-    let mut env: std::collections::HashMap<std::ffi::OsString, std::ffi::OsString> =
-        vars.into_iter().collect();
-    env.extend(secrets.into_iter().map(|(k, v)| (k.into(), v.into())));
-    env
-}
-
 /// How `run` handles configuration overrides in its child's environment.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
@@ -3897,6 +3909,59 @@ impl Secrets {
         }
     }
 
+    /// Authorize the complete run before a storage read, login or issuance.
+    /// The project can select a target but cannot grant itself access to one.
+    fn authorize_issuances<'a>(
+        &self,
+        plan: &'a ResolutionPlan,
+    ) -> Result<Vec<AuthorizedIssuance<'a, '_>>> {
+        let mut authorized = Vec::new();
+        for (alias, group) in plan.issuances() {
+            let denied = || {
+                SecretSpecError::ProviderOperationFailed(
+                    "issuer authorization denied: check the alias in [defaults.providers] \
+                 and its permitted targets in the user-global [issuance] table"
+                        .into(),
+                )
+            };
+            let global = self.global_config.as_ref().ok_or_else(denied)?;
+            let policy = global.issuance.get(alias).ok_or_else(denied)?;
+            let aliases = global.defaults.providers.as_ref().ok_or_else(denied)?;
+            let pinned = aliases.get(alias).ok_or_else(denied)?;
+            let effective = self.lookup_provider_alias_entry(alias).ok_or_else(denied)?;
+            if pinned.is_cached()
+                || pinned.uri != group.uri
+                || pinned.credentials != effective.credentials
+                || group
+                    .targets
+                    .keys()
+                    .any(|target| !policy.targets.contains(*target))
+            {
+                return Err(denied());
+            }
+            let mut sources = HashMap::new();
+            for (name, source) in sorted_credential_entries(&pinned.credentials) {
+                let trusted = aliases.get(&source.provider);
+                if self.lookup_provider_alias_entry(&source.provider) != trusted
+                    || trusted
+                        .is_some_and(|alias| alias.is_cached() || !alias.credentials.is_empty())
+                {
+                    return Err(denied());
+                }
+                let uri = trusted.map_or(source.provider.as_str(), |alias| &alias.uri);
+                let address = source.address(self.project_name(), name);
+                sources.insert(name.clone(), BootstrapSource::plan(uri, address)?);
+            }
+            authorized.push(AuthorizedIssuance {
+                alias,
+                group,
+                policy,
+                sources,
+            });
+        }
+        Ok(authorized)
+    }
+
     /// Resolves the credentials declared by a built-in provider alias, fetching
     /// each semantic `(name, source)` entry from its source provider.
     ///
@@ -3913,6 +3978,30 @@ impl Secrets {
         spec: &str,
         profile: &str,
     ) -> Result<ProviderCredentials> {
+        // Reuse a store when several credentials come from the same provider.
+        let mut sources: HashMap<String, Box<dyn ProviderTrait>> = HashMap::new();
+        self.read_configured_credentials(spec, profile, |_, source, address| {
+            let provider = match sources.entry(source.provider.clone()) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(self.build_source_provider(&source.provider)?)
+                }
+            };
+            let fetched = provider.get(address);
+            Ok((provider.uri(), fetched))
+        })
+    }
+
+    fn read_configured_credentials(
+        &self,
+        spec: &str,
+        profile: &str,
+        mut read: impl FnMut(
+            &str,
+            &CredentialSource,
+            Address<'_>,
+        ) -> Result<(String, Result<Option<SecretBytes>>)>,
+    ) -> Result<ProviderCredentials> {
         let mut credentials = ProviderCredentials::new();
         let Some(declared) = self
             .lookup_provider_alias_entry(spec)
@@ -3925,30 +4014,19 @@ impl Secrets {
 
         let project = self.config.project.name.clone();
 
-        // One provider per distinct source spec, so credentials sharing a source
-        // (e.g. AppRole role and secret ids from one vault) reuse the instance
-        // and whatever it caches, instead of authenticating once per variable.
-        let mut sources: HashMap<String, Box<dyn ProviderTrait>> = HashMap::new();
-
         for (name, source) in sorted_credential_entries(declared) {
-            let source_provider = match sources.entry(source.provider.clone()) {
-                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(self.build_source_provider(&source.provider)?)
-                }
-            };
+            let (source_uri, fetched) = read(name, source, source.address(&project, name))?;
             // An empty credential cannot authenticate and, if kept, would
             // shadow the provider's environment fallback, so reject it here
             // where every provider's credentials are assembled.
-            let fetched =
-                source_provider
-                    .get(source.address(&project, name))
-                    .and_then(|value| match value {
-                        Some(value) if value.expose_secret().is_empty() => Err(
-                            credential_empty_error(name, spec, &source.location(&project, name)),
-                        ),
-                        value => Ok(value),
-                    });
+            let fetched = fetched.and_then(|value| match value {
+                Some(value) if value.expose_secret().is_empty() => Err(credential_empty_error(
+                    name,
+                    spec,
+                    &source.location(&project, name),
+                )),
+                value => Ok(value),
+            });
             // Audit the source read (design: every secret access is recorded).
             // The key is the semantic credential name and the event carries a
             // `credential` marker plus the source provider's credential-free
@@ -3965,7 +4043,7 @@ impl Secrets {
                 AuditFields {
                     key: Some(name),
                     command: Some("credential"),
-                    provider_uri: Some(source_provider.uri()),
+                    provider_uri: Some(source_uri),
                     reference: source.reference.as_ref(),
                     error_kind,
                     ..Default::default()
@@ -4134,6 +4212,13 @@ impl Secrets {
             return Ok(());
         };
         let resolved_target = self.resolve_provider_spec(spec.to_string());
+        if self.is_issuer(spec)
+            && crate::provider::acquisition::registration(&resolved_target).is_none()
+        {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "a user-global issuer alias cannot be redirected to storage".into(),
+            ));
+        }
         let supported = crate::provider::credential_names_for_spec(&resolved_target)?;
         let dynamic = crate::provider::spec_uses_dynamic_credentials(&resolved_target)?;
         let provider_name = crate::provider::provider_display_name_for_spec(&resolved_target);
@@ -5055,6 +5140,15 @@ impl Secrets {
     }
 
     pub(crate) fn is_issuer(&self, spec: &str) -> bool {
+        // A user-global grant reserves its alias even if the project tries to
+        // change its scheme, use it for storage, or redirect it through a cache.
+        if self
+            .global_config
+            .as_ref()
+            .is_some_and(|global| global.issuance.contains_key(spec))
+        {
+            return true;
+        }
         if crate::provider::acquisition::ISSUERS.is_empty() {
             return false;
         }
@@ -8404,7 +8498,7 @@ impl Secrets {
                             .map(|value| (key.clone(), value.to_owned()))
                     })
                     .collect::<Result<Vec<_>>>()?;
-                Ok((validated, child_env_from(env::vars_os(), values), matcher))
+                Ok((validated, values, matcher))
             });
         let (validation_result, env_vars, matcher) = match resolution {
             Ok(v) => v,
@@ -8454,7 +8548,14 @@ impl Secrets {
 
         let mut cmd = Command::new(&command[0]);
         cmd.args(&command[1..]);
-        cmd.envs(&env_vars);
+        // Command preserves inherited OS strings and applies native key comparison
+        // on Windows. Remove authentication inputs before overlaying application values.
+        for issuance in &validation_result.issued {
+            for name in &issuance.bootstrap_env_names {
+                cmd.env_remove(name);
+            }
+        }
+        cmd.envs(env_vars);
         // `env_remove` overrides inheritance, so a scope-excluded secret the
         // parent exported is unset in the child rather than merely left out of
         // the overlay. No-ops when no scope is active (`excluded` is empty).
@@ -9173,47 +9274,6 @@ mod policy_tests {
             Some("clean_value")
         );
         assert_eq!(env.len(), 1);
-    }
-
-    /// The `run` child environment must tolerate non-UTF-8 parent variables
-    /// (`env::vars()` would panic on them — see #140) AND pass them through to
-    /// the child untouched, unlike agent detection which drops them. Resolved
-    /// secrets are added on top and overwrite same-named parent variables.
-    #[cfg(unix)]
-    #[test]
-    fn child_env_passes_through_non_utf8_and_overlays_secrets() {
-        use std::ffi::OsString;
-        use std::os::unix::ffi::OsStringExt;
-
-        let bad_val = OsString::from_vec(vec![0x64, 0x61, 0x63, 0xa3]); // "dac\xa3"
-        let vars = vec![
-            (OsString::from("CLEAN_KEY"), OsString::from("clean_value")),
-            (OsString::from("BAD"), bad_val.clone()),
-            (OsString::from("OVERRIDDEN"), OsString::from("parent_value")),
-        ];
-        let secrets = vec![
-            ("SECRET_KEY".to_string(), "secret_value".to_string()),
-            ("OVERRIDDEN".to_string(), "secret_wins".to_string()),
-        ];
-
-        let env = child_env_from(vars, secrets);
-
-        // Non-UTF-8 parent entry survives byte-for-byte instead of panicking.
-        assert_eq!(env.get(&OsString::from("BAD")), Some(&bad_val));
-        assert_eq!(
-            env.get(&OsString::from("CLEAN_KEY")),
-            Some(&OsString::from("clean_value"))
-        );
-        // Secrets are injected and win over same-named parent variables.
-        assert_eq!(
-            env.get(&OsString::from("SECRET_KEY")),
-            Some(&OsString::from("secret_value"))
-        );
-        assert_eq!(
-            env.get(&OsString::from("OVERRIDDEN")),
-            Some(&OsString::from("secret_wins"))
-        );
-        assert_eq!(env.len(), 4);
     }
 }
 

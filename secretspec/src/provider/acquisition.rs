@@ -1,8 +1,9 @@
 //! Internal atomic acquisition capability. The registered scheme fixes the acquisition
 //! policy. A projection identifies one target within an alias and one returned field.
+use super::bootstrap::BootstrapEnvironment;
 use super::{Address, ProviderCredentials, ProviderUrl, ProviderValue};
 use crate::{Result, SecretBytes, SecretSpecError};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -22,7 +23,13 @@ pub(crate) struct Registration {
     pub plan: fn(&ProviderUrl, Address<'_>) -> Result<Projection>,
     /// Returns a client bound to a single authenticated principal/grant.
     /// Any authentication authority it owns is released with the client.
-    pub authenticate: fn(&ProviderUrl, ProviderCredentials) -> Result<Box<dyn Issuer>>,
+    /// Bind exclusively to the planned endpoint. Read ambient credentials through
+    /// the supplied environment view before returning the authenticated client.
+    pub authenticate: fn(
+        &ProviderUrl,
+        ProviderCredentials,
+        &mut BootstrapEnvironment<'_>,
+    ) -> Result<Box<dyn Issuer>>,
 }
 
 #[linkme::distributed_slice]
@@ -71,6 +78,7 @@ pub(crate) struct Generation {
 pub(crate) struct IssuedGenerations {
     client: Box<dyn Issuer>,
     handles: Vec<SecretBytes>,
+    pub bootstrap_env_names: BTreeSet<String>,
     earliest_expiration_ms: u64,
 }
 
@@ -105,11 +113,13 @@ impl Registration {
     pub fn acquire(
         &self,
         client: Box<dyn Issuer>,
+        bootstrap_env_names: BTreeSet<String>,
         groups: BTreeMap<&str, Vec<(&str, &str)>>,
     ) -> Result<(IssuedGenerations, HashMap<String, ProviderValue>)> {
         let mut owner = IssuedGenerations {
             client,
             handles: vec![],
+            bootstrap_env_names,
             earliest_expiration_ms: u64::MAX,
         };
         let mut values = HashMap::new();
@@ -186,7 +196,7 @@ mod tests {
     #[linkme::distributed_slice(ISSUERS)]
     static FAKE: Registration = Registration {
         scheme: "test-issuance",
-        credentials: &[],
+        credentials: &["token"],
         outputs: &["username", "password"],
         plan: |_, address| {
             let Address::Native(address) = address else {
@@ -199,7 +209,18 @@ mod tests {
                 field: address.field.clone().unwrap_or_default(),
             })
         },
-        authenticate: |_, _| {
+        authenticate: |url, credentials, env| {
+            if url.host().as_deref() == Some("authenticated") {
+                assert_eq!(
+                    credentials.get("token"),
+                    Some(&SecretBytes::from_utf8("operator token"))
+                );
+                assert_eq!(
+                    env.credential("SS_ISSUER_PARENT"),
+                    Some(SecretBytes::from_utf8("parent identity"))
+                );
+                assert!(env.credential("SS_ISSUER_UNRELATED").is_none());
+            }
             let grant = record("login");
             Ok(Box::new(FakeIssuer(grant)))
         },
@@ -251,24 +272,212 @@ mod tests {
     }
 
     fn spec(declarations: &str) -> Secrets {
+        let global = r#"
+[defaults.providers]
+db = "test-issuance://"
+other = "test-issuance://"
+[issuance.db]
+targets = ["orders", "worker", "partial", "undecodable", "expired", "lost", "denied", "already-issued"]
+[issuance.other]
+targets = ["orders"]
+"#;
+        configured(declarations, "", global)
+    }
+
+    fn configured(declarations: &str, providers: &str, global: &str) -> Secrets {
         let manifest = format!(
             r#"
 [project]
 name = "orders"
 revision = "1.0"
-[providers]
-db = "test-issuance://"
-other = "test-issuance://"
 [profiles.default]
 {declarations}
+{providers}
 "#
         );
         let (config, _) = Spec::from_toml(&manifest).unwrap().into_parts();
-        Secrets::new(config, None, None, None).with_reason("test atomic acquisition")
+        Secrets::new(config, Some(toml::from_str(global).unwrap()), None, None)
+            .with_reason("test atomic acquisition")
     }
 
     const USER: &str = r#"DB_USER = { description = "login", providers = ["db"], ref = { item = "orders", field = "username" } }"#;
     const PASSWORD: &str = r#"DB_PASSWORD = { description = "password", providers = ["db"], refs = { db = { item = "orders", field = "password" } } }"#;
+
+    const GRANT: &str = r#"
+[defaults.providers.db]
+uri = "test-issuance://authenticated"
+credentials = { token = { provider = "bootstrap", ref = { item = "SS_ISSUER_TOKEN" } } }
+[defaults.providers]
+bootstrap = "env://"
+[issuance.db]
+targets = ["orders"]
+ambient_env = ["SS_ISSUER_PARENT", "SS_ISSUER_UNUSED"]
+"#;
+
+    #[test]
+    fn preflights_every_grant_before_reading_any_bootstrap_credential() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let other = USER
+            .replace("DB_USER", "LATER")
+            .replace(r#""db""#, r#""other""#);
+        let all = format!("{USER}\n{other}");
+        let project_only = GRANT.replace("defaults.providers", "providers");
+        let project_override = |from: &str, to: &str| {
+            project_only
+                .split("[issuance.db]")
+                .next()
+                .unwrap()
+                .replace(from, to)
+        };
+        for (declarations, project, operator) in [
+            (USER.to_string(), project_only.clone(), ""),
+            (USER.replace("orders", "admin"), String::new(), GRANT),
+            (
+                USER.to_string(),
+                project_override("://authenticated", "://elsewhere"),
+                GRANT,
+            ),
+            (
+                USER.to_string(),
+                project_override("SS_ISSUER_TOKEN", "OTHER_TOKEN"),
+                GRANT,
+            ),
+            (
+                USER.to_string(),
+                r#"[providers]
+bootstrap = "systemd-credential://""#
+                    .into(),
+                GRANT,
+            ),
+            (
+                all,
+                r#"[providers]
+other = "test-issuance://elsewhere""#
+                    .into(),
+                GRANT,
+            ),
+        ] {
+            let mut secrets = configured(&declarations, &project, operator);
+            let (logger, lines) = crate::audit::test_support::collecting_logger();
+            secrets.set_audit_for_test(logger);
+            let error = secrets.run_command(vec!["unused".into()]).unwrap_err();
+            assert!(
+                error.to_string().contains("issuer authorization denied"),
+                "{error}"
+            );
+            assert!(events().is_empty());
+            assert!(
+                lines
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .all(|line| !line.contains(r#""credential""#))
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_scrubs_consumed_issuer_and_source_inputs_then_applies_declared_values() {
+        use crate::tests::EnvVarGuard;
+        let _lock = crate::tests::scrub_resolution_env();
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("SS_ISSUER_TOKEN"), "operator token").unwrap();
+        let _dir = EnvVarGuard::set("CREDENTIALS_DIRECTORY", directory.path());
+        let _token = EnvVarGuard::set("SS_ISSUER_TOKEN", "operator token");
+        let _parent = EnvVarGuard::set("SS_ISSUER_PARENT", "parent identity");
+        let _unused = EnvVarGuard::set("SS_ISSUER_UNUSED", "permitted but unused");
+        let _other = EnvVarGuard::set("SS_ISSUER_UNRELATED", "outside issuer policy");
+        for (source, assertions) in [
+            (
+                "env://",
+                r#"test -z "${SS_ISSUER_TOKEN+x}" && test -n "$CREDENTIALS_DIRECTORY""#,
+            ),
+            (
+                "systemd-credential://",
+                r#"test -z "${CREDENTIALS_DIRECTORY+x}" && test "$SS_ISSUER_TOKEN" = "operator token""#,
+            ),
+            (
+                &format!("file://{}", directory.path().display()),
+                r#"test -n "$CREDENTIALS_DIRECTORY" && test -n "$SS_ISSUER_TOKEN""#,
+            ),
+        ] {
+            let global = GRANT.replace("env://", source);
+            let secrets = configured(USER, "", &global);
+            let script = format!(
+                r#"{assertions} && test -z "${{SS_ISSUER_PARENT+x}}" && test "$SS_ISSUER_UNUSED" = "permitted but unused" && test "$SS_ISSUER_UNRELATED" = "outside issuer policy" && test -n "$DB_USER""#
+            );
+            assert_eq!(run(&secrets, &script).unwrap(), 0);
+        }
+        let secrets = configured(
+            &format!(
+                "{USER}\n{}",
+                PASSWORD.replace("DB_PASSWORD", "SS_ISSUER_TOKEN")
+            ),
+            "",
+            GRANT,
+        );
+        assert_eq!(run(&secrets, r#"test "${SS_ISSUER_TOKEN%-password}" = "${DB_USER%-username}" && test -z "${SS_ISSUER_PARENT+x}""#).unwrap(), 0);
+        assert_eq!(
+            std::env::var("SS_ISSUER_PARENT").unwrap(),
+            "parent identity"
+        );
+    }
+
+    #[test]
+    fn project_cannot_convert_an_operator_issuer_into_a_storage_route() {
+        let _lock = crate::tests::scrub_resolution_env();
+        for (project, message) in [
+            (
+                "[providers]\ndb = 'env://'",
+                "cannot be redirected to storage",
+            ),
+            (
+                "[providers.db]\nfallback = ['env']\ncache = {provider='dotenv', max_age='1h'}",
+                "cannot use a storage cache",
+            ),
+        ] {
+            let secrets = configured(USER, project, GRANT);
+            let error = secrets.run_command(vec!["unused".into()]).unwrap_err();
+            assert!(error.to_string().contains(message), "{error}");
+            assert!(events().is_empty());
+        }
+    }
+
+    #[test]
+    fn credential_source_errors_keep_inherited_values_out_of_diagnostics_and_audit() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let private_path = "private-bootstrap-location";
+        let _directory = crate::tests::EnvVarGuard::set("CREDENTIALS_DIRECTORY", private_path);
+        let mut secrets = configured(USER, "", &GRANT.replace("env://", "systemd-credential://"));
+        let (logger, lines) = crate::audit::test_support::collecting_logger();
+        secrets.set_audit_for_test(logger);
+        let error = secrets.run_command(vec!["unused".into()]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("could not read issuer credential 'token'")
+        );
+        assert!(!format!("{error} {error:?}").contains(private_path));
+        let log = lines.lock().unwrap().join("\n");
+        assert!(log.contains(r#""credential""#));
+        assert!(!log.contains(private_path));
+        assert!(events().is_empty());
+    }
+
+    #[test]
+    fn rejects_untracked_or_project_relative_sources_before_authentication() {
+        let _lock = crate::tests::scrub_resolution_env();
+        for (source, message) in [
+            ("dotenv://", "tracked issuer credential reads"),
+            ("file:./tokens", "absolute directory"),
+        ] {
+            let secrets = configured(USER, "", &GRANT.replace("env://", source));
+            let error = secrets.run_command(vec!["unused".into()]).unwrap_err();
+            assert!(error.to_string().contains(message), "{error}");
+            assert!(events().is_empty());
+        }
+    }
 
     #[test]
     fn inspection_validates_fields_without_authentication() {

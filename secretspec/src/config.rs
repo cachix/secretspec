@@ -38,7 +38,7 @@ use crate::composition::Template;
 use crate::file_lease::SecretFile;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -3598,6 +3598,9 @@ pub(crate) fn is_valid_identifier(s: &str) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 #[doc(hidden)]
 pub struct GlobalConfig {
+    /// Dynamic issuance permissions keyed by a user-global provider alias (0.23+).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub issuance: HashMap<String, IssuancePolicy>,
     /// Default settings
     #[serde(default)]
     pub defaults: GlobalDefaults,
@@ -3607,6 +3610,17 @@ pub struct GlobalConfig {
     /// [`AuditConfig::default`] (auditing on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit: Option<AuditConfig>,
+}
+
+/// Operator authorization for one dynamic issuer alias (0.23+).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IssuancePolicy {
+    /// Exact provider-defined acquisition targets allowed for this alias (0.23+).
+    pub targets: BTreeSet<String>,
+    /// Inherited variables the issuer may read during authentication (0.23+).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub ambient_env: BTreeSet<String>,
 }
 
 /// Default settings in the global configuration.

@@ -6,7 +6,7 @@
 //!
 //! # Authentication
 //!
-//! Select one of three methods with the `auth` query parameter:
+//! Select one of four methods with the `auth` query parameter:
 //!
 //! - Token (default) -- reads the `token` provider credential, `BAO_TOKEN`, or
 //!   the compatibility fallback `VAULT_TOKEN`. It then reads the path selected
@@ -21,6 +21,11 @@
 //!   (falling back to `VAULT_JWT`) or a short-lived GitHub Actions / Forgejo
 //!   Actions OIDC token. Starting with SecretSpec 0.18, the role may be omitted
 //!   when the auth mount has a `default_role`.
+//! - Kubernetes (SecretSpec 0.23+, `?auth=kubernetes`) -- logs in with the pod's
+//!   ServiceAccount token, read from
+//!   `/var/run/secrets/kubernetes.io/serviceaccount/token` or the file named by
+//!   `BAO_K8S_TOKEN_FILE` (falling back to `VAULT_K8S_TOKEN_FILE`). A role is
+//!   required.
 //!
 //! For environment variables defined by the OpenBao CLI -- address, namespace,
 //! token, and token path -- `BAO_*` takes precedence and the corresponding
@@ -34,14 +39,15 @@
 //!
 //! Query parameters:
 //!
-//! - `auth` -- `token` (default), `approle`, or `jwt`
+//! - `auth` -- `token` (default), `approle`, `jwt`, or `kubernetes` (0.23+)
 //! - `kv` -- KV engine version: `1` or `2` (default)
 //! - `tls` -- `true` (default) or `false`; the latter is intended for dev mode
-//! - `auth_mount` -- non-default AppRole or JWT mount beneath `/v1/auth`
+//! - `auth_mount` -- non-default AppRole, JWT, or Kubernetes mount beneath `/v1/auth`
 //!   (SecretSpec 0.18+)
 //! - `role` -- role for JWT auth, falling back through `BAO_JWT_ROLE` and
 //!   `VAULT_JWT_ROLE`; optional with a server-configured `default_role`
-//!   (SecretSpec 0.18+)
+//!   (SecretSpec 0.18+). For Kubernetes auth (0.23+) the role is required and
+//!   falls back through `BAO_K8S_ROLE` and `VAULT_K8S_ROLE`
 //! - `audience` -- audience requested from the CI OIDC issuer, falling back
 //!   through `BAO_JWT_AUDIENCE` and `VAULT_JWT_AUDIENCE`
 //!

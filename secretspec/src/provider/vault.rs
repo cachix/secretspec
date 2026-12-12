@@ -5,7 +5,7 @@
 //!
 //! # Authentication
 //!
-//! Select one of three methods with the `auth` query parameter:
+//! Select one of four methods with the `auth` query parameter:
 //!
 //! - Token (default) -- reads the `token` provider credential, `VAULT_TOKEN`,
 //!   or `~/.vault-token`, in that order.
@@ -17,6 +17,10 @@
 //!   short-lived GitHub Actions / Forgejo Actions OIDC token. Starting with
 //!   SecretSpec 0.18, the role may be omitted when the auth mount has a
 //!   `default_role`.
+//! - Kubernetes (SecretSpec 0.23+, `?auth=kubernetes`) -- logs in with the pod's
+//!   ServiceAccount token, read from
+//!   `/var/run/secrets/kubernetes.io/serviceaccount/token` or the file named by
+//!   `VAULT_K8S_TOKEN_FILE`. A role is required.
 //!
 //! # URI format
 //!
@@ -24,13 +28,15 @@
 //!
 //! Query parameters:
 //!
-//! - `auth` -- `token` (default), `approle`, or `jwt` (0.17+)
+//! - `auth` -- `token` (default), `approle`, `jwt` (0.17+), or `kubernetes` (0.23+)
 //! - `kv` -- KV engine version: `1` or `2` (default)
 //! - `tls` -- `true` (default) or `false`; the latter is intended for dev mode
-//! - `auth_mount` -- non-default AppRole or JWT mount beneath `/v1/auth`
+//! - `auth_mount` -- non-default AppRole, JWT, or Kubernetes mount beneath `/v1/auth`
 //!   (SecretSpec 0.18+)
 //! - `role` -- Vault role for JWT auth, falling back to `VAULT_JWT_ROLE`;
-//!   optional with a server-configured `default_role` (SecretSpec 0.18+)
+//!   optional with a server-configured `default_role` (SecretSpec 0.18+). For
+//!   Kubernetes auth (0.23+) the role is required and falls back to
+//!   `VAULT_K8S_ROLE`
 //! - `audience` -- audience requested from the CI OIDC issuer, falling back to
 //!   `VAULT_JWT_AUDIENCE` (0.17+)
 //!
@@ -43,6 +49,8 @@
 //! - `vault://vault.example.com:8200/secret?auth=jwt&role=ci` -- JWT auth
 //! - `vault://vault.example.com:8200/secret?auth=jwt` -- JWT auth using the
 //!   mount's `default_role` (SecretSpec 0.18+)
+//! - `vault://vault.example.com:8200/secret?auth=kubernetes&role=app` --
+//!   Kubernetes auth (SecretSpec 0.23+)
 //! - `vault://team-a@vault.example.com:8200/secret` -- Vault namespace
 //! - `vault://127.0.0.1:8200/secret?kv=1&tls=false` -- local KV v1 server
 //!

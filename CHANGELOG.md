@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `secretspec run` checks that issued credentials have enough lifetime for
+  startup and shutdown, and stops the child before the earliest expiry.
+
 - Dynamic issuance requires a user-global grant for the issuer, its credential
   sources, and the requested target. `config provider login` checks the issuer
   and its credential destinations before prompting. `secretspec run` removes inherited

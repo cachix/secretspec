@@ -1688,7 +1688,8 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                     "issuer authentication failed for alias '{alias}'"
                 ))
             })?;
-            let (owner, values) = issuer.acquire(client, env.into_names(), group.targets)?;
+            let (owner, values) =
+                issuer.acquire(client, env.into_names(), policy, group.targets)?;
             self.issued.push(owner);
             self.fetched_values.extend(values);
             self.group_uris
@@ -8607,12 +8608,27 @@ impl Secrets {
         #[cfg(unix)]
         let mut signal_forwarder = ChildSignalForwarder::prepare()?;
 
-        for issuance in &validation_result.issued {
-            issuance.check_expiration()?;
+        let mut deadline = validation_result
+            .issued
+            .iter()
+            .filter_map(|issuance| issuance.deadline)
+            .reduce(crate::supervision::RunDeadline::combine);
+        if let Some(deadline) = &mut deadline
+            && let Some(expiry) = validation_result.secret_expiries.values().min()
+        {
+            deadline.limit_to(*expiry)?;
         }
 
-        if let Some(matcher) = matcher {
-            let status = crate::redaction::run(cmd, matcher, |spawned| {
+        if matcher.is_some() || deadline.is_some() {
+            let status = crate::redaction::run(cmd, matcher, deadline, |spawned| {
+                // Do PID-dependent setup before potentially blocking audit I/O.
+                let initialized = if let Ok(pid) = &spawned {
+                    #[cfg(unix)]
+                    signal_forwarder.start(*pid);
+                    validation_result.handoff_files_to(*pid)
+                } else {
+                    Ok(())
+                };
                 self.record(
                     AuditAction::Run,
                     &validation_result.resolved.profile,
@@ -8628,14 +8644,7 @@ impl Secrets {
                         ..Default::default()
                     },
                 );
-                #[cfg(unix)]
-                if let Ok(pid) = &spawned {
-                    signal_forwarder.start(*pid);
-                }
-                if let Ok(pid) = spawned {
-                    validation_result.handoff_files_to(pid)?;
-                }
-                Ok(())
+                initialized
             })?;
             return Ok(command_exit_code(status));
         }

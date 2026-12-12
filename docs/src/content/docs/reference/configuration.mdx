@@ -757,6 +757,8 @@ table for the same alias. The initial implementation has a test issuer only.
 [issuance.deploy]
 targets = ["release"]
 ambient_env = ["DEPLOY_IDENTITY_TOKEN"]
+startup_reserve_ms = 1000
+shutdown_grace_ms = 5000
 ```
 
 `targets` lists exact provider-defined target identifiers. An empty list grants
@@ -771,6 +773,17 @@ come from `env`, `systemd-credential`, or `file`. File sources require an
 absolute directory and an explicit item reference. When spawning the child,
 SecretSpec removes the inherited variables used by either the issuer or its
 credential sources, then applies the application's declared values.
+
+For dynamic runs (0.23+), `startup_reserve_ms` defaults to 1,000 ms and
+`shutdown_grace_ms` defaults to 5,000 ms. Both accept nonnegative whole
+milliseconds. With several issuers, SecretSpec takes the largest value of each
+setting and the earliest credential expiration. It reserves another 100 ms
+for forced termination. With the defaults, the command needs more than
+6.1 seconds of remaining credential lifetime to start.
+
+Time spent waiting for issuance counts against a relative lifetime. A parent
+credential limits the lifetime only when its expiration invalidates the issued
+credential. See [run](/reference/cli/#run) for shutdown behavior.
 
 ### Audit Logging
 

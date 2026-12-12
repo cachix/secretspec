@@ -2,10 +2,10 @@
 //! policy. A projection identifies one target within an alias and one returned field.
 use super::bootstrap::BootstrapEnvironment;
 use super::{Address, ProviderCredentials, ProviderUrl, ProviderValue};
+use crate::supervision::{Expiration, RunDeadline, Timestamp};
 use crate::{Result, SecretBytes, SecretSpecError};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug)]
 pub(crate) struct Projection {
@@ -67,7 +67,9 @@ pub(crate) enum IssueFailure {
 
 pub(crate) struct Generation {
     pub fields: HashMap<String, SecretBytes>,
-    pub expires_at_unix_ms: Option<u64>,
+    pub expiration: Expiration,
+    /// Set only when expiry of the parent also invalidates this generation.
+    pub invalidating_parent_expires_at_unix_ms: Option<u64>,
     pub cleanup_handle: Option<SecretBytes>,
 }
 
@@ -78,21 +80,7 @@ pub(crate) struct IssuedGenerations {
     client: Box<dyn Issuer>,
     handles: Vec<SecretBytes>,
     pub bootstrap_env_names: BTreeSet<String>,
-    earliest_expiration_ms: u64,
-}
-
-impl IssuedGenerations {
-    pub fn check_expiration(&self) -> Result<()> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| SecretSpecError::ProviderOperationFailed("invalid system clock".into()))?;
-        if u128::from(self.earliest_expiration_ms) <= now.as_millis() {
-            return Err(SecretSpecError::ProviderOperationFailed(
-                "issued generation expired before delivery".into(),
-            ));
-        }
-        Ok(())
-    }
+    pub deadline: Option<RunDeadline>,
 }
 
 impl Drop for IssuedGenerations {
@@ -113,16 +101,18 @@ impl Registration {
         &self,
         client: Box<dyn Issuer>,
         bootstrap_env_names: BTreeSet<String>,
+        policy: &crate::config::IssuancePolicy,
         groups: BTreeMap<&str, Vec<(&str, &str)>>,
     ) -> Result<(IssuedGenerations, HashMap<String, ProviderValue>)> {
         let mut owner = IssuedGenerations {
             client,
             handles: vec![],
             bootstrap_env_names,
-            earliest_expiration_ms: u64::MAX,
+            deadline: None,
         };
         let mut values = HashMap::new();
         for (target, members) in groups {
+            let request = Timestamp::now()?;
             let generation = match owner.client.issue(target) {
                 Ok(generation) => generation,
                 Err(IssueFailure::NotApplied) => {
@@ -154,20 +144,19 @@ impl Registration {
                     "issuer returned an incomplete or unexpected output set".into(),
                 ));
             }
-            let expires = generation.expires_at_unix_ms.ok_or_else(|| {
-                SecretSpecError::ProviderOperationFailed(
-                    "supervised acquisition requires a known expiration".into(),
-                )
-            })?;
-            owner.earliest_expiration_ms = owner.earliest_expiration_ms.min(expires);
-            owner.check_expiration()?;
+            let expires = generation
+                .expiration
+                .resolve(request, generation.invalidating_parent_expires_at_unix_ms)?;
+            let deadline = RunDeadline::new(expires, policy);
+            let deadline = owner
+                .deadline
+                .map_or(deadline, |prior| prior.combine(deadline));
+            deadline.check_start()?;
+            owner.deadline = Some(deadline);
             for (name, field) in members {
                 values.insert(
                     name.to_owned(),
-                    ProviderValue::new(
-                        generation.fields[field].clone(),
-                        generation.expires_at_unix_ms,
-                    ),
+                    ProviderValue::new(generation.fields[field].clone(), Some(expires.unix_ms())),
                 );
             }
         }
@@ -254,7 +243,13 @@ mod tests {
             }
             Ok(Generation {
                 fields,
-                expires_at_unix_ms: Some(if target == "expired" { 0 } else { u64::MAX }),
+                expiration: match target {
+                    "expired" => Expiration::At(0),
+                    "unknown" => Expiration::Unknown,
+                    "short" => Expiration::After(std::time::Duration::from_secs(2)),
+                    _ => Expiration::After(std::time::Duration::from_secs(300)),
+                },
+                invalidating_parent_expires_at_unix_ms: (target == "parent").then_some(0),
                 cleanup_handle: Some(handle),
             })
         }
@@ -271,7 +266,7 @@ mod tests {
 db = "test-issuance://"
 other = "test-issuance://"
 [issuance.db]
-targets = ["orders", "worker", "partial", "undecodable", "expired", "lost", "denied", "already-issued"]
+targets = ["orders", "worker", "partial", "undecodable", "expired", "unknown", "parent", "short", "lost", "denied", "already-issued"]
 [issuance.other]
 targets = ["orders"]
 "#;
@@ -656,12 +651,76 @@ secrets = ["DSN"]"#
 
     #[cfg(unix)]
     #[test]
+    fn run_terminates_the_child_and_revokes_after_graceful_exit() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let global = r#"
+[defaults.providers]
+db = "test-issuance://"
+[issuance.db]
+targets = ["short"]
+startup_reserve_ms = 100
+shutdown_grace_ms = 850
+"#;
+        let secrets = configured(&USER.replace("orders", "short"), "", global);
+        let temp = tempfile::tempdir().unwrap();
+        let marker = temp.path().join("stopped");
+        let script = r#"trap 'echo stopped > "$1"; exit 0' TERM
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 0.25; done"#;
+        let error = secrets
+            .run_command(vec![
+                "sh".into(),
+                "-c".into(),
+                script.into(),
+                "sh".into(),
+                marker.to_str().unwrap().into(),
+            ])
+            .unwrap_err();
+        assert!(error.to_string().contains("shutdown deadline"), "{error}");
+        assert_eq!(std::fs::read_to_string(marker).unwrap(), "stopped\n");
+        assert_eq!(events(), ["login", "issue short", "revoke short"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rechecks_combined_reserves_before_spawn_and_cleans_up_every_alias() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let global = r#"
+[defaults.providers]
+db = "test-issuance://"
+other = "test-issuance://"
+[issuance.db]
+targets = ["short"]
+startup_reserve_ms = 100
+shutdown_grace_ms = 100
+[issuance.other]
+targets = ["orders"]
+"#;
+        let declarations = format!(
+            "{}\n{}",
+            USER.replace("orders", "short"),
+            PASSWORD.replace("db", "other")
+        );
+        let secrets = configured(&declarations, "", global);
+        let error = run(&secrets, "exit 0").unwrap_err();
+        assert!(
+            error.to_string().contains("startup and shutdown reserves"),
+            "{error}"
+        );
+        assert!(events().contains(&"revoke short".to_string()));
+        assert!(events().contains(&"revoke orders".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn partial_groups_roll_back_and_lost_replies_are_never_replayed() {
         let _env = crate::tests::scrub_resolution_env();
         for (target, cleaned) in [
             ("partial", true),
             ("undecodable", true),
             ("expired", true),
+            ("unknown", true),
+            ("parent", true),
+            ("short", true),
             ("lost", false),
             ("denied", false),
         ] {

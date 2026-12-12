@@ -415,66 +415,114 @@ async fn pump(
 /// pipe readers even when descendants retain writers; no detached pump threads.
 pub(crate) fn run(
     command: Command,
-    matcher: Arc<Matcher>,
+    matcher: Option<Arc<Matcher>>,
+    deadline: Option<crate::supervision::RunDeadline>,
     on_spawn: impl FnOnce(io::Result<u32>) -> io::Result<()> + Send,
 ) -> io::Result<ExitStatus> {
-    crate::provider::block_on(async move {
-        let mut command = tokio::process::Command::from(command);
-        command
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        let spawned = command.spawn();
-        let initialized = on_spawn(
-            spawned
-                .as_ref()
-                .map(|child| child.id().expect("live child"))
-                .map_err(|e| io::Error::new(e.kind(), "could not start command")),
-        );
-        let mut child = spawned?;
-        if let Err(error) = initialized
-            && child.try_wait()?.is_none()
-        {
-            let _ = child.kill().await;
-            return Err(error);
-        }
-        let stdout = child.stdout.take().expect("piped stdout");
-        let stderr = child.stderr.take().expect("piped stderr");
-        let pumps = async {
-            tokio::try_join!(
-                pump(
-                    stdout,
-                    tokio::io::stdout(),
-                    Arc::clone(&matcher),
-                    io::stdout().is_terminal()
-                ),
-                pump(
-                    stderr,
-                    tokio::io::stderr(),
-                    matcher,
-                    io::stderr().is_terminal()
-                ),
-            )?;
-            Ok::<_, io::Error>(())
-        };
-        tokio::pin!(pumps);
-        let result = async {
-            tokio::select! {
-                result = &mut pumps => { result?; child.wait().await }
-                status = child.wait() => {
-                    let status = status?;
-                    tokio::time::timeout(DRAIN_TIMEOUT, &mut pumps).await
-                        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "timed out draining redacted child output"))??;
-                    Ok(status)
-                }
+    std::thread::scope(|scope| {
+        crate::provider::block_on(async move {
+            let mut command = tokio::process::Command::from(command);
+            command.kill_on_drop(true);
+            if matcher.is_some() {
+                command.stdout(Stdio::piped()).stderr(Stdio::piped());
             }
-        }.await;
-        if result.is_err() {
-            // kill() also waits, reaping the direct child after a pump failure.
-            let _ = child.kill().await;
-        }
-        result
+            // Include runtime initialization and the complete delivery setup in
+            // the budget. A rejected launch follows the normal failed-spawn audit.
+            let spawned = deadline
+                .map_or(Ok(()), |limit| limit.check_start())
+                .and_then(|()| command.spawn());
+            let mut child = match spawned {
+                Ok(child) => child,
+                Err(error) => {
+                    let _ = on_spawn(Err(io::Error::new(error.kind(), "could not start command")));
+                    return Err(error);
+                }
+            };
+            let pid = child.id().expect("live child");
+            let initialized = if let Some(limit) = deadline {
+                // Audit writes and file handoff are synchronous. Keep watching
+                // the deadline even if one of them blocks after spawn.
+                let (send, receive) = tokio::sync::oneshot::channel();
+                let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                    let _ = send.send(on_spawn(Ok(pid)));
+                });
+                match worker {
+                    Err(error) => Err(error),
+                    Ok(_) => tokio::select! {
+                        result = receive => result.unwrap_or_else(|_| Err(io::Error::other("child initialization failed"))),
+                        () = limit.shutdown_due() => return limit.shutdown(&mut child).await,
+                    },
+                }
+            } else {
+                on_spawn(Ok(pid))
+            };
+            if let Err(error) = initialized
+                && child.try_wait()?.is_none()
+            {
+                let _ = child.kill().await;
+                return Err(error);
+            }
+            wait_with_output(child, matcher, deadline).await
+        })
     })
+}
+
+async fn wait_with_output(
+    mut child: tokio::process::Child,
+    matcher: Option<Arc<Matcher>>,
+    deadline: Option<crate::supervision::RunDeadline>,
+) -> io::Result<ExitStatus> {
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let pumps = async {
+        let Some(matcher) = matcher else {
+            return Ok(());
+        };
+        let stdout = stdout.expect("piped stdout");
+        let stderr = stderr.expect("piped stderr");
+        tokio::try_join!(
+            pump(
+                stdout,
+                tokio::io::stdout(),
+                Arc::clone(&matcher),
+                io::stdout().is_terminal()
+            ),
+            pump(
+                stderr,
+                tokio::io::stderr(),
+                matcher,
+                io::stderr().is_terminal()
+            ),
+        )?;
+        Ok::<_, io::Error>(())
+    };
+    tokio::pin!(pumps);
+    let result = {
+        // Keep the same wait future if the pipes close during shutdown.
+        let wait = async {
+            match deadline {
+                Some(limit) => limit.wait(&mut child).await,
+                None => child.wait().await,
+            }
+        };
+        tokio::pin!(wait);
+        tokio::select! {
+            result = &mut pumps => match result {
+                Ok(()) => wait.await,
+                Err(error) => Err(error),
+            },
+            status = &mut wait => {
+                tokio::time::timeout(DRAIN_TIMEOUT, &mut pumps).await
+                    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "timed out draining redacted child output"))??;
+                status
+            }
+        }
+    };
+    if result.is_err() {
+        // kill() also waits, reaping the direct child after a pump failure.
+        let _ = child.kill().await;
+    }
+    result
 }
 
 #[cfg(test)]

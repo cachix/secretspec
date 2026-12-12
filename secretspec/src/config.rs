@@ -3621,6 +3621,20 @@ pub struct IssuancePolicy {
     /// Inherited variables the issuer may read during authentication (0.23+).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub ambient_env: BTreeSet<String>,
+    /// Minimum time in milliseconds for startup before shutdown begins (0.23+).
+    #[serde(default = "default_startup_reserve_ms")]
+    pub startup_reserve_ms: u32,
+    /// Time in milliseconds reserved for child shutdown before forced termination (0.23+).
+    #[serde(default = "default_shutdown_grace_ms")]
+    pub shutdown_grace_ms: u32,
+}
+
+fn default_startup_reserve_ms() -> u32 {
+    1_000
+}
+
+fn default_shutdown_grace_ms() -> u32 {
+    5_000
 }
 
 /// Default settings in the global configuration.

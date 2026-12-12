@@ -106,6 +106,20 @@
           "type": "array",
           "uniqueItems": true
         },
+        "shutdown_grace_ms": {
+          "default": 5000,
+          "description": "Time in milliseconds reserved for child shutdown before forced termination (0.23+).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "startup_reserve_ms": {
+          "default": 1000,
+          "description": "Minimum time in milliseconds for startup before shutdown begins (0.23+).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "targets": {
           "description": "Exact provider-defined acquisition targets allowed for this alias (0.23+).",
           "items": {

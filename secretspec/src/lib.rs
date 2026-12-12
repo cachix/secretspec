@@ -68,6 +68,7 @@ mod secrets;
 mod serve;
 mod spec;
 mod spec_edit;
+mod supervision;
 pub(crate) mod typed;
 mod validation;
 /// Windows ACL helpers. Public only so the IPC conformance harness can build a

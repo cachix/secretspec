@@ -76,7 +76,7 @@ rand = "0.10"
 # version under an explicit alias until rPGP moves to the current Rand API.
 rand_08 = { package = "rand", version = "0.8.6" }
 rsa = { version = "0.9", features = ["pem"] }
-pgp = { version = "0.20", default-features = false }
+pgp = { version = "0.22", default-features = false, features = ["pqc"] }
 smallvec = "1"
 uuid = { version = "1", features = ["serde", "v4"] }
 data-encoding = "2"

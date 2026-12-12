@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The age provider writes only to post-quantum recipients. Rosters can no
+  longer list X25519, SSH, or P-256 tag recipients, and solo mode needs a
+  post-quantum identity. X25519 and SSH identities still decrypt existing
+  files, with a warning that the file is encrypted to classical recipients.
+
+- The age provider reads native `AGE-SECRET-KEY-PQ-1...` identities and
+  `age1pq1...` recipients without `age-plugin-pq`.
+
+- Writes to `age1tagpq1...` recipients produce `mlkem768p256tagv2` stanzas,
+  which only decrypt with a version of the recipient's tag plugin that supports
+  v2 stanzas, such as age-plugin-yubikey 0.6.0 or age-plugin-se 0.3.0.
+
+- `age_identity` generates a post-quantum X-Wing (ML-KEM-768 + X25519)
+  `AGE-SECRET-KEY-PQ-1...` identity instead of an X25519 one.
+
 ### Fixed
 
 - The Haskell SDK locates `libsecretspec` through `pkg-config` by default.

@@ -201,6 +201,10 @@ jobs:
           cargo check --package secretspec --no-default-features --features "$feature"
           echo "::endgroup::"
         done
+    - name: Test age with the legacy feature unified in
+      # another dependency that enables age's default features turns on
+      # `legacy` for the whole build
+      run: cargo test --package secretspec --no-default-features --features cli,age,age/legacy --lib provider::age
     - name: Check KeePass with AES 0.8 in a downstream lockfile
       shell: bash
       run: |

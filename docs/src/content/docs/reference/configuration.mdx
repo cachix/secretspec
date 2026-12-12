@@ -1404,7 +1404,7 @@ DEPLOY_KEY = { description = "Deployment SSH key", type = "ssh_private_key", gen
 # Private P-256 JSON Web Key (0.22+)
 JWT_JWK = { description = "JWT signing JWK", type = "jwk_private_key", generate = { algorithm = "p256", kid = "release-2026" } }
 
-# Native age X25519 identity (0.22+)
+# Hybrid post-quantum age identity (0.22+)
 BACKUP_IDENTITY = { description = "Backup encryption identity", type = "age_identity", generate = true }
 
 # Self-signed P-256 X.509 identity stored as a Base64 PKCS#12 archive (0.22+)
@@ -1437,7 +1437,7 @@ for binary output.
 | `ssh_private_key` (0.21+) | Unencrypted OpenSSH Ed25519 private key | `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `comment` (string) |
 | `wireguard_private_key` (0.22+) | Base64-encoded WireGuard private key | none |
 | `jwk_private_key` (0.22+) | Ed25519 private signing JWK | `algorithm` (`"ed25519"`, `"p256"`, or `"rsa"`), `bits` (RSA only), `kid` (string) |
-| `age_identity` (0.22+) | Native X25519 age identity | none |
+| `age_identity` (0.22+) | X-Wing (ML-KEM-768 + X25519) age identity (0.23+; X25519 before) | none |
 | `x509_identity` (0.22+) | PKCS#12 archive (Base64 at rest) containing a P-256 key and self-signed certificate | `issuer` (`"self_signed"`), `algorithm` (`"p256"`), `san` (required DNS/IP names), `usages` (`"server_auth"` and/or `"client_auth"`), `valid_for` (1–200 days) |
 
 #### OpenPGP private-key generation {/* #openpgp-private-key-generation-021 */}
@@ -1492,11 +1492,10 @@ not contain control characters.
   `algorithm = "p256"` selects P-256/`ES256`, and `"rsa"` selects
   RSA/`RS256`. RSA defaults to 3072 bits and accepts 2048 through 8192.
   `kid` adds optional key-identification metadata.
-- `age_identity` emits a native X25519 `AGE-SECRET-KEY-1...` identity and
-  accepts no options. This is the interoperable classic format supported by
-  the Rust age provider. For post-quantum confidentiality, provision an
-  externally generated hybrid ML-KEM-768+X25519 `AGE-SECRET-KEY-PQ-1...`
-  identity until the Rust age library supports that format.
+- `age_identity` emits an X-Wing (ML-KEM-768 + X25519) `AGE-SECRET-KEY-PQ-1...`
+  identity (0.23+) and accepts no options. Releases before 0.23 emitted an
+  X25519 `AGE-SECRET-KEY-1...` identity, which the age provider can
+  still use to read existing files but not to write new ones.
 
 #### X.509 identity generation {/* #x509-identity-generation-022 */}
 

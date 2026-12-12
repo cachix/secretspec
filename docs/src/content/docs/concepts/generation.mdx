@@ -32,7 +32,7 @@ REQUEST_ID = { description = "Request ID prefix", type = "uuid", generate = true
 | `command` | stdout of command; exact bytes in 0.21+ | `command` (string, required) |
 | `rsa_private_key` | 2048-bit RSA private key (PKCS1 PEM) | `bits` (int) |
 | `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP transferable secret key | `user_id` (required), `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
-| `ssh_private_key` (0.21+) | Unencrypted OpenSSH Ed25519 private key | `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `comment` (string) |
+| `ssh_private_key` (0.21+) | Unencrypted OpenSSH ML-DSA-44 + Ed25519 private key (0.23+; Ed25519 before) | `algorithm` (`"mldsa44-ed25519"`, `"mldsa87-p384"`, `"ecdsa-p384"`, `"ed25519"`, or `"rsa"`), `bits` (RSA only), `comment` (string) |
 | `wireguard_private_key` (0.22+) | Base64-encoded WireGuard private key | none |
 | `jwk_private_key` (0.22+) | Ed25519 private signing JWK | `algorithm` (`"ed25519"`, `"p256"`, or `"rsa"`), `bits` (RSA only), `kid` (string) |
 | `age_identity` (0.22+) | Native X25519 age identity | none |
@@ -97,21 +97,28 @@ environment variable.
 <VersionCompatibility version="0.21" />
 
 `ssh_private_key` generates an unencrypted OpenSSH private key entirely in
-process. `generate = true` uses Ed25519, the sensible default for new SSH keys:
+process. `generate = true` uses the post-quantum ML-DSA-44 + Ed25519 hybrid
+(0.23+), which OpenSSH 10.6 and later accept:
 
 ```toml
 [profiles.default]
 DEPLOY_KEY = { description = "Deployment SSH key", type = "ssh_private_key", generate = true }
 
-# RSA is available for compatibility; 3072 bits is the default.
-LEGACY_DEPLOY_KEY = { description = "Legacy deployment key", type = "ssh_private_key", generate = { algorithm = "rsa", bits = 4096, comment = "deploy@example.com" } }
+# For servers without post-quantum SSH keys.
+LEGACY_DEPLOY_KEY = { description = "Legacy deployment key", type = "ssh_private_key", generate = { algorithm = "ecdsa-p384", comment = "deploy@example.com" } }
 ```
 
-RSA sizes from 2048 through 8192 bits are accepted. `bits` is invalid with
-Ed25519. `comment` is optional and cannot contain control characters. Generated
+`algorithm = "mldsa87-p384"` selects the ML-DSA-87 + P-384 hybrid. RSA sizes
+from 2048 through 8192 bits are accepted, and `bits` is invalid with every other
+algorithm. `comment` is optional and cannot contain control characters. Generated
 keys are not passphrase-encrypted, so store them in an encrypted provider. Set
 `as_path = true` when a command needs the key in a temporary file rather than in
 an environment variable.
+
+:::caution[Classical SSH keys]
+SecretSpec prints a warning when it generates `ecdsa-p384`, `ed25519`, or `rsa`
+keys. Use `ecdsa-p384` only where post-quantum keys are unsupported.
+:::
 
 ### Passphrases and infrastructure keys {/* #additional-generation-types-022 */}
 

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ssh_private_key` generates `mldsa44-ed25519`, `mldsa87-p384`, and `ecdsa-p384` keys.
+
+### Changed
+
+- `ssh_private_key` generates post-quantum `mldsa44-ed25519` keys by default
+  instead of Ed25519 keys. OpenSSH accepts them from 10.6. Generating a
+  classical `ecdsa-p384`, `ed25519`, or `rsa` key prints a warning.
+
 ### Fixed
 
 - The Haskell SDK locates `libsecretspec` through `pkg-config` by default.

@@ -1697,7 +1697,7 @@ pub struct GenerateOptions {
     pub bits: Option<usize>,
     /// OpenPGP or SSH algorithm (0.21+), or JWK or mnemonic algorithm (0.22+).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(extend("enum" = ["ed25519", "rsa", "p256", "bip39"]))]
+    #[schemars(extend("enum" = ["ed25519", "rsa", "p256", "bip39", "mldsa44-ed25519", "mldsa87-p384", "ecdsa-p384"]))]
     pub algorithm: Option<String>,
     /// OpenPGP User ID bound to a generated certificate (0.21+).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1738,6 +1738,7 @@ pub struct GenerateOptions {
 pub(crate) const OPENPGP_RSA_DEFAULT_BITS: usize = 3072;
 pub(crate) const OPENPGP_RSA_MIN_BITS: usize = 2048;
 pub(crate) const OPENPGP_RSA_MAX_BITS: usize = 8192;
+pub(crate) const SSH_DEFAULT_ALGORITHM: &str = "mldsa44-ed25519";
 pub(crate) const SSH_RSA_DEFAULT_BITS: usize = 3072;
 pub(crate) const SSH_RSA_MIN_BITS: usize = 2048;
 pub(crate) const SSH_RSA_MAX_BITS: usize = 8192;
@@ -3151,8 +3152,8 @@ impl Secret {
                     {
                         return Err("generate.comment cannot contain control characters".into());
                     }
-                    match opts.algorithm.as_deref().unwrap_or("ed25519") {
-                        "ed25519" => {
+                    match opts.algorithm.as_deref().unwrap_or(SSH_DEFAULT_ALGORITHM) {
+                        "mldsa44-ed25519" | "mldsa87-p384" | "ecdsa-p384" | "ed25519" => {
                             if opts.bits.is_some() {
                                 return Err(
                                     "generate.bits is only valid when generate.algorithm = \"rsa\""
@@ -3170,7 +3171,8 @@ impl Secret {
                         }
                         algorithm => {
                             return Err(format!(
-                                "unknown SSH algorithm '{algorithm}'; expected `ed25519` or `rsa`"
+                                "unknown SSH algorithm '{algorithm}'; expected `mldsa44-ed25519`, \
+                                 `mldsa87-p384`, `ecdsa-p384`, `ed25519`, or `rsa`"
                             ));
                         }
                     }

@@ -6928,6 +6928,14 @@ impl Secrets {
         } else {
             GeneratedValue::Text(crate::generator::generate(secret_type, gen_config)?)
         };
+        if secret_type == "ssh_private_key"
+            && let Some(algorithm) = crate::generator::classical_ssh_algorithm(gen_config)
+        {
+            warn(format_args!(
+                "{name} is a classical {algorithm} SSH key. Use a post-quantum mldsa44-ed25519 or \
+                 mldsa87-p384 key, or an ecdsa-p384 key only when neither is supported."
+            ));
+        }
 
         // Store the generated value at the plan's address, through the plan's
         // write route: the same decisions every other write path executes.

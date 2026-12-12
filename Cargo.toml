@@ -67,7 +67,7 @@ aws-sdk-ssm = { version = "1", default-features = false, features = ["default-ht
 azure_core = "1.0.0"
 azure_identity = "1.0.0"
 azure_security_keyvault_secrets = "1.0.1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread"] }
 secretspec = { version = "0.22.0", path = "./secretspec" }
 secretspec-core = { package = "secretspec", version = "0.22.0", path = "./secretspec" }

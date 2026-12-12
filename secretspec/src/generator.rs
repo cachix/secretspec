@@ -463,19 +463,20 @@ fn generate_jwk(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     Ok(protect_generated_string(encoded))
 }
 
+#[cfg(feature = "age")]
 fn generate_age_identity() -> crate::Result<SecretBytes> {
-    let mut scalar = Zeroizing::new([0_u8; 32]);
-    fill_os_random(&mut scalar[..], "age identity")?;
-    let secret = x25519_dalek::StaticSecret::from(*scalar);
-    let hrp = bech32::Hrp::parse("AGE-SECRET-KEY-").map_err(|error| {
-        SecretSpecError::GenerationFailed(format!("failed to configure age identity: {error}"))
-    })?;
-    let encoded = bech32::encode::<bech32::Bech32>(hrp, secret.as_bytes())
-        .map_err(|error| {
-            SecretSpecError::GenerationFailed(format!("failed to encode age identity: {error}"))
-        })?
-        .to_uppercase();
-    Ok(protect_generated_string(encoded))
+    use age::secrecy::ExposeSecret;
+    let identity = age::pq::Identity::generate().to_string();
+    Ok(protect_generated_string(
+        identity.expose_secret().to_owned(),
+    ))
+}
+
+#[cfg(not(feature = "age"))]
+fn generate_age_identity() -> crate::Result<SecretBytes> {
+    Err(SecretSpecError::GenerationFailed(
+        "`age_identity` needs SecretSpec built with the `age` feature".to_string(),
+    ))
 }
 
 /// Generates a broadly interoperable OpenPGP v4 transferable secret key.
@@ -1235,21 +1236,17 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "age")]
     #[test]
     fn test_generate_age_identity() {
         let first = generate("age_identity", &GenerateConfig::Bool(true)).unwrap();
         let second = generate("age_identity", &GenerateConfig::Bool(true)).unwrap();
-        assert!(first.expose_secret().starts_with(b"AGE-SECRET-KEY-1"));
-        let (hrp, bytes) = bech32::decode(first.try_as_utf8().unwrap()).unwrap();
-        assert_eq!(hrp, bech32::Hrp::parse("AGE-SECRET-KEY-").unwrap());
-        let secret = x25519_dalek::StaticSecret::from(<[u8; 32]>::try_from(bytes).unwrap());
-        assert_ne!(x25519_dalek::PublicKey::from(&secret).as_bytes(), &[0; 32]);
-        #[cfg(feature = "age")]
+        assert!(first.expose_secret().starts_with(b"AGE-SECRET-KEY-PQ-1"));
         assert!(
             first
                 .try_as_utf8()
                 .unwrap()
-                .parse::<age::x25519::Identity>()
+                .parse::<age::pq::Identity>()
                 .is_ok()
         );
         assert_ne!(first.expose_secret(), second.expose_secret());

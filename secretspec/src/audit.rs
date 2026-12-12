@@ -27,6 +27,7 @@
 use crate::CallerContext;
 use crate::config::AuditConfig;
 use crate::secrets::{detect_agent_id, running_as_agent};
+use crate::warning::warn;
 use colored::Colorize;
 use serde::Serialize;
 use std::fs::OpenOptions;
@@ -264,11 +265,9 @@ impl JsonlSink {
         // A zero cap would truncate the file on every write; fall back to the
         // default and warn rather than render the log useless.
         let max_size_bytes = if max_size_bytes == 0 {
-            eprintln!(
-                "{} [audit] max_size_bytes = 0 is invalid; using the default of {} bytes",
-                "warning:".yellow(),
-                DEFAULT_MAX_SIZE_BYTES
-            );
+            warn(format_args!(
+                "[audit] max_size_bytes = 0 is invalid; using the default of {DEFAULT_MAX_SIZE_BYTES} bytes"
+            ));
             DEFAULT_MAX_SIZE_BYTES
         } else {
             max_size_bytes
@@ -363,22 +362,20 @@ impl AuditLogger {
 
         let Some(path) = config.resolved_path() else {
             if config.has_relative_path() {
-                eprintln!(
-                    "{} [audit] path {} is not absolute; auditing is disabled \
+                warn(format_args!(
+                    "[audit] path {} is not absolute; auditing is disabled \
                      (use an absolute path, e.g. ~/.local/state/secretspec/audit.log)",
-                    "warning:".yellow(),
                     config
                         .path
                         .as_deref()
                         .map(|p| p.display().to_string())
                         .unwrap_or_default()
                         .bold()
-                );
+                ));
             } else {
-                eprintln!(
-                    "{} could not determine an audit log location; auditing is disabled \
+                warn(
+                    "could not determine an audit log location; auditing is disabled \
                      (set [audit] path in ~/.config/secretspec/config.toml)",
-                    "warning:".yellow()
                 );
             }
             return None;
@@ -443,10 +440,9 @@ impl AuditLogger {
 
         match serde_json::to_string(&event) {
             Ok(line) => self.sink.write_line(&line),
-            Err(e) => eprintln!(
-                "{} failed to serialize audit event: {e}; skipping",
-                "warning:".yellow()
-            ),
+            Err(e) => warn(format_args!(
+                "failed to serialize audit event: {e}; skipping"
+            )),
         }
     }
 }
@@ -530,11 +526,10 @@ pub(crate) fn redact_uri_strict(uri: &str) -> String {
 /// Warns that the audit log could not be written, without aborting the operation
 /// that triggered it.
 fn warn_audit_failure(path: &Path, err: &dyn std::fmt::Display) {
-    eprintln!(
-        "{} could not write audit log {}: {err}; continuing without auditing this event",
-        "warning:".yellow(),
+    warn(format_args!(
+        "could not write audit log {}: {err}; continuing without auditing this event",
         path.display().to_string().bold()
-    );
+    ));
 }
 
 /// In-memory audit helpers shared by this module's tests and by `secrets.rs`

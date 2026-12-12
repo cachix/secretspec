@@ -1434,7 +1434,7 @@ for binary output.
 | `command` | stdout of command; exact bytes in 0.21+ | `command` (string, required) |
 | `rsa_private_key` | 2048-bit RSA private key (PKCS1 PEM) | `bits` (int) |
 | `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP v4 transferable secret key | `user_id` (required), `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
-| `ssh_private_key` (0.21+) | Unencrypted OpenSSH Ed25519 private key | `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `comment` (string) |
+| `ssh_private_key` (0.21+) | Unencrypted OpenSSH ML-DSA-44 + Ed25519 private key (0.23+; Ed25519 before) | `algorithm` (`"mldsa44-ed25519"`, `"mldsa87-p384"`, `"ecdsa-p384"`, `"ed25519"`, or `"rsa"`), `bits` (RSA only), `comment` (string) |
 | `wireguard_private_key` (0.22+) | Base64-encoded WireGuard private key | none |
 | `jwk_private_key` (0.22+) | Ed25519 private signing JWK | `algorithm` (`"ed25519"`, `"p256"`, or `"rsa"`), `bits` (RSA only), `kid` (string) |
 | `age_identity` (0.22+) | Native X25519 age identity | none |
@@ -1465,10 +1465,17 @@ OpenPGP tooling; SecretSpec stores the secret key as one logical value.
 <VersionCompatibility version="0.21" />
 
 `ssh_private_key` is generated entirely in Rust. `generate = true` creates an
-unencrypted Ed25519 OpenSSH private key. Select `algorithm = "rsa"` for
-compatibility; RSA defaults to 3072 bits and accepts 2048 through 8192. `bits`
-is invalid with Ed25519. An optional `comment` is embedded in the key and must
-not contain control characters.
+unencrypted ML-DSA-44 + Ed25519 OpenSSH private key (0.23+). Select
+`algorithm = "mldsa87-p384"` for the ML-DSA-87 + P-384 hybrid, or `"ecdsa-p384"`,
+`"ed25519"`, or `"rsa"` for classical keys. RSA defaults to 3072 bits and
+accepts 2048 through 8192. `bits` is invalid with every other algorithm. An
+optional `comment` is embedded in the key and must not contain control
+characters.
+
+:::caution[Classical SSH keys]
+SecretSpec prints a warning when it generates `ecdsa-p384`, `ed25519`, or `rsa`
+keys. Use `ecdsa-p384` only where post-quantum keys are unsupported.
+:::
 
 #### Additional credential generation {/* #additional-credential-generation-022 */}
 
@@ -1537,8 +1544,8 @@ chain, and password protected PFX values with `from`; see
 - `type = "openpgp_private_key"` (0.21+) requires `generate.user_id`; omitted
   `algorithm` and `capabilities` default to Ed25519/Curve25519 and both
   signing and encryption, respectively
-- `type = "ssh_private_key"` (0.21+) defaults to Ed25519; RSA generation is
-  available with `generate = { algorithm = "rsa", bits = 4096 }`
+- `type = "ssh_private_key"` (0.21+) defaults to ML-DSA-44 + Ed25519 (0.23+;
+  Ed25519 before)
 - `passphrase`, `mnemonic`, `wireguard_private_key`, `jwk_private_key`, `age_identity`, and `x509_identity`
   generation require SecretSpec 0.22+
 - The value-free preflights — [`check --json` / `check --explain`](/reference/cli/#resolution-report---json----explain)

@@ -12,7 +12,7 @@ use crate::config::{
     GenerateConfig, JWK_RSA_DEFAULT_BITS, JWK_RSA_MAX_BITS, JWK_RSA_MIN_BITS,
     MNEMONIC_DEFAULT_WORDS, MNEMONIC_WORD_COUNTS, OPENPGP_RSA_DEFAULT_BITS, OPENPGP_RSA_MAX_BITS,
     OPENPGP_RSA_MIN_BITS, PASSPHRASE_DEFAULT_WORDS, PASSPHRASE_MAX_WORDS, PASSPHRASE_MIN_WORDS,
-    SSH_RSA_DEFAULT_BITS, SSH_RSA_MAX_BITS, SSH_RSA_MIN_BITS,
+    SSH_DEFAULT_ALGORITHM, SSH_RSA_DEFAULT_BITS, SSH_RSA_MAX_BITS, SSH_RSA_MIN_BITS,
 };
 use bip39::{Language, Mnemonic};
 use data_encoding::{BASE64, BASE64URL_NOPAD, HEXLOWER};
@@ -32,7 +32,8 @@ use secrecy::zeroize::Zeroizing;
 use smallvec::smallvec;
 use ssh_key::private::{KeypairData as SshKeypairData, RsaKeypair as SshRsaKeypair};
 use ssh_key::{
-    Algorithm as SshAlgorithm, LineEnding as SshLineEnding, PrivateKey as SshPrivateKey,
+    Algorithm as SshAlgorithm, EcdsaCurve as SshEcdsaCurve, LineEnding as SshLineEnding,
+    PrivateKey as SshPrivateKey,
 };
 
 /// Generate a secret value based on the secret type and generation config.
@@ -653,8 +654,23 @@ fn generate_openpgp(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     Ok(SecretBytes::from_utf8(armored))
 }
 
-/// Generates an unencrypted OpenSSH private key using a modern Ed25519 default
-/// or a configurable RSA compatibility profile.
+/// Returns the name of the classical SSH algorithm a generation config selects,
+/// or `None` for a post-quantum one
+pub(crate) fn classical_ssh_algorithm(config: &GenerateConfig) -> Option<&'static str> {
+    let algorithm = match config {
+        GenerateConfig::Bool(_) => None,
+        GenerateConfig::Options(opts) => opts.algorithm.as_deref(),
+    };
+    match algorithm.unwrap_or(SSH_DEFAULT_ALGORITHM) {
+        "ecdsa-p384" => Some("P-384"),
+        "ed25519" => Some("Ed25519"),
+        "rsa" => Some("RSA"),
+        _ => None,
+    }
+}
+
+/// Generates an unencrypted OpenSSH private key using a post-quantum
+/// ML-DSA-44 + Ed25519 default or one of the configurable alternatives.
 fn generate_ssh(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     let opts = match config {
         GenerateConfig::Bool(_) => None,
@@ -662,7 +678,7 @@ fn generate_ssh(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     };
     let algorithm = opts
         .and_then(|options| options.algorithm.as_deref())
-        .unwrap_or("ed25519");
+        .unwrap_or(SSH_DEFAULT_ALGORITHM);
     let comment = opts
         .and_then(|options| options.comment.as_deref())
         .unwrap_or_default();
@@ -672,17 +688,25 @@ fn generate_ssh(config: &GenerateConfig) -> crate::Result<SecretBytes> {
         ));
     }
 
-    let mut rng = OsRng08;
+    let mut rng = rand::rng();
     let mut key = match algorithm {
-        "ed25519" => {
+        "mldsa44-ed25519" | "mldsa87-p384" | "ecdsa-p384" | "ed25519" => {
             if opts.is_some_and(|options| options.bits.is_some()) {
                 return Err(SecretSpecError::GenerationFailed(
                     "generate.bits is only valid when generate.algorithm = \"rsa\"".to_string(),
                 ));
             }
-            SshPrivateKey::random(&mut rng, SshAlgorithm::Ed25519).map_err(|error| {
+            let ssh_algorithm = match algorithm {
+                "mldsa44-ed25519" => SshAlgorithm::MlDsa44Ed25519,
+                "mldsa87-p384" => SshAlgorithm::MlDsa87P384,
+                "ecdsa-p384" => SshAlgorithm::Ecdsa {
+                    curve: SshEcdsaCurve::NistP384,
+                },
+                _ => SshAlgorithm::Ed25519,
+            };
+            SshPrivateKey::random(&mut rng, ssh_algorithm).map_err(|error| {
                 SecretSpecError::GenerationFailed(format!(
-                    "failed to generate Ed25519 SSH private key: {error}"
+                    "failed to generate {algorithm} SSH private key: {error}"
                 ))
             })?
         }
@@ -708,7 +732,8 @@ fn generate_ssh(config: &GenerateConfig) -> crate::Result<SecretBytes> {
         }
         algorithm => {
             return Err(SecretSpecError::GenerationFailed(format!(
-                "unknown SSH algorithm '{algorithm}'; expected `ed25519` or `rsa`"
+                "unknown SSH algorithm '{algorithm}'; expected `mldsa44-ed25519`, `mldsa87-p384`, \
+                 `ecdsa-p384`, `ed25519`, or `rsa`"
             )));
         }
     };
@@ -1388,11 +1413,34 @@ mod tests {
     }
 
     #[test]
-    fn test_generate_ssh_default_ed25519_profile() {
+    fn test_generate_ssh_default_mldsa44_ed25519_profile() {
         let key = parse_ssh(&GenerateConfig::Bool(true));
-        assert_eq!(key.algorithm(), SshAlgorithm::Ed25519);
-        assert_eq!(key.comment(), "");
+        assert_eq!(key.algorithm(), SshAlgorithm::MlDsa44Ed25519);
+        assert_eq!(key.comment().as_str_lossy(), "");
         assert!(!key.is_encrypted());
+    }
+
+    #[test]
+    fn test_generate_ssh_named_profiles() {
+        for (name, algorithm) in [
+            ("mldsa87-p384", SshAlgorithm::MlDsa87P384),
+            (
+                "ecdsa-p384",
+                SshAlgorithm::Ecdsa {
+                    curve: SshEcdsaCurve::NistP384,
+                },
+            ),
+            ("ed25519", SshAlgorithm::Ed25519),
+        ] {
+            let config = GenerateConfig::Options(GenerateOptions {
+                algorithm: Some(name.to_string()),
+                comment: Some("deploy@example.com".to_string()),
+                ..Default::default()
+            });
+            let key = parse_ssh(&config);
+            assert_eq!(key.algorithm(), algorithm);
+            assert_eq!(key.comment().as_str_lossy(), "deploy@example.com");
+        }
     }
 
     #[test]
@@ -1405,16 +1453,11 @@ mod tests {
         });
         let key = parse_ssh(&config);
         assert!(matches!(key.algorithm(), SshAlgorithm::Rsa { .. }));
-        assert_eq!(key.comment(), "deploy@example.com");
+        assert_eq!(key.comment().as_str_lossy(), "deploy@example.com");
         let SshKeypairData::Rsa(keypair) = key.key_data() else {
             panic!("expected RSA keypair");
         };
-        let bits = keypair
-            .public
-            .n
-            .as_positive_bytes()
-            .map_or(0, |modulus| modulus.len() * 8);
-        assert_eq!(bits, 2048);
+        assert_eq!(keypair.key_size(), 2048);
     }
 
     #[test]
@@ -1426,6 +1469,11 @@ mod tests {
             }),
             GenerateConfig::Options(GenerateOptions {
                 algorithm: Some("ed25519".to_string()),
+                bits: Some(3072),
+                ..Default::default()
+            }),
+            GenerateConfig::Options(GenerateOptions {
+                algorithm: Some("mldsa44-ed25519".to_string()),
                 bits: Some(3072),
                 ..Default::default()
             }),

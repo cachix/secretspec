@@ -19,9 +19,10 @@
 //!
 //! The private key is resolved from the `identity` provider credential, then
 //! the `AGE_IDENTITY` environment variable, then `?identity=`.
-//! X25519 and SSH identities are supported directly. Non-interactive plugin
-//! keys also work when their `age-plugin-*` binary is on `PATH`, including the
-//! ML-KEM-768 + X25519 `age1pq1...` recipient via `age-plugin-pq`.
+//! Native X-Wing (ML-KEM-768 + X25519) identities are supported directly.
+//! X25519 and SSH identities decrypt, but writes encrypt only to post-quantum
+//! recipients. Non-interactive plugin keys also work when their `age-plugin-*`
+//! binary is on `PATH`.
 
 use super::{
     Address, DiscoveryContext, Provider, ProviderCredentials, ProviderUrl, credential_or_env,
@@ -29,6 +30,7 @@ use super::{
 };
 use crate::SecretBytes;
 use crate::config::NativeAddress;
+use crate::warning::warn_once;
 use crate::{Result, Secret, SecretSpecError};
 use age::armor::{ArmoredReader, ArmoredWriter, Format};
 use age::{Decryptor, Encryptor, Identity, IdentityFile, NoCallbacks, Recipient};
@@ -36,11 +38,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 /// Semantic credential name for the age identity
 const IDENTITY: &str = "identity";
 /// Environment variable fallback for the age identity material
 const AGE_IDENTITY_ENV: &str = "AGE_IDENTITY";
+
+/// Recipient stanza tags of classical age recipients
+const CLASSIC_STANZA_TAGS: [&str; 5] = ["X25519", "ssh-ed25519", "ssh-rsa", "p256tag", "p256tagv2"];
+
+/// Print the classical-file warning once per process to avoid repeating it for
+/// every secret read
+static CLASSIC_FILE_WARNING: Once = Once::new();
+
+const REKEY_HINT: &str = "Generate a post-quantum identity with `age-keygen -pq` and re-encrypt \
+     with its `age1pq1...` recipient.";
 
 fn provider_err(msg: impl Into<String>) -> SecretSpecError {
     SecretSpecError::ProviderOperationFailed(msg.into())
@@ -56,20 +69,20 @@ enum ParsedIdentity {
 impl ParsedIdentity {
     fn to_recipients(&self) -> Result<Vec<Box<dyn Recipient + Send>>> {
         match self {
-            Self::Age(identity_file) => identity_file.to_recipients().map_err(|e| {
-                provider_err(format!(
+            Self::Age(identity_file) => identity_file.to_recipients().map_err(|e| match e {
+                age::EncryptError::LegacyEncryptionDisabled => provider_err(format!(
+                    "The age identity is classical (X25519), which can decrypt existing files \
+                     but no longer encrypt new ones. {REKEY_HINT}"
+                )),
+                e => provider_err(format!(
                     "Failed to derive recipient from identity: {}",
                     crate::error::display_error_chain(&e)
-                ))
+                )),
             }),
-            Self::Ssh(identity) => age::ssh::Recipient::try_from(identity.clone())
-                .map(|recipient| vec![Box::new(recipient) as Box<dyn Recipient + Send>])
-                .map_err(|e| {
-                    provider_err(format!(
-                        "Failed to derive age recipient from SSH identity: {:?}",
-                        e
-                    ))
-                }),
+            Self::Ssh(_) => Err(provider_err(format!(
+                "The age identity is an SSH key, which can decrypt existing files but no \
+                 longer encrypt new ones. {REKEY_HINT}"
+            ))),
         }
     }
 
@@ -234,6 +247,19 @@ impl AgeProvider {
                 crate::error::display_error_chain(&e)
             ))
         })?;
+        let classic = CLASSIC_STANZA_TAGS
+            .iter()
+            .any(|tag| decryptor.has_recipient_stanza_tag(tag) == Some(true));
+        if classic {
+            warn_once(&CLASSIC_FILE_WARNING, || {
+                format!(
+                    "{} could be decrypted by a future quantum computer, see \
+                     https://age-encryption.org/pq-warning. Writing to it requires post-quantum \
+                     recipients.",
+                    self.config.path.display()
+                )
+            });
+        }
         let mut plaintext = Vec::new();
         decryptor
             .decrypt(identities.iter().map(|i| i.as_ref() as &dyn Identity))
@@ -333,20 +359,21 @@ fn parse_recipients_file(path: &Path) -> Result<Vec<Box<dyn Recipient + Send>>> 
 }
 
 /// Parses one recipient string in the same order as age's recipients-file
-/// parser. Native tagged recipients must precede the generic plugin syntax
-/// because `age1tag...` would otherwise be treated as `age-plugin-tag`.
+/// parser.
 fn parse_recipient(s: &str) -> Result<Box<dyn Recipient + Send>> {
-    if let Ok(r) = s.parse::<age::x25519::Recipient>() {
-        return Ok(Box::new(r));
-    }
-    if let Ok(r) = s.parse::<age::tag::Recipient>() {
+    // Parse native recipients before the plugin syntax, which also matches
+    // `age1pq1...`
+    if let Ok(r) = s.parse::<age::pq::Recipient>() {
         return Ok(Box::new(r));
     }
     if let Ok(r) = s.parse::<age::tagpq::Recipient>() {
         return Ok(Box::new(r));
     }
-    if let Ok(r) = s.parse::<age::ssh::Recipient>() {
-        return Ok(Box::new(r));
+    if let Some(kind) = classic_recipient_kind(s) {
+        return Err(provider_err(format!(
+            "The age recipient {s} is a classical {kind} recipient, which SecretSpec no longer \
+             encrypts to. {REKEY_HINT}"
+        )));
     }
     if let Ok(r) = s.parse::<age::plugin::Recipient>() {
         let plugin_name = r.plugin().to_string();
@@ -357,6 +384,25 @@ fn parse_recipient(s: &str) -> Result<Box<dyn Recipient + Send>> {
         return Ok(Box::new(plugin));
     }
     Err(provider_err(format!("Unrecognized age recipient: {}", s)))
+}
+
+/// Identifies classical recipients by prefix, since age's `legacy` is off
+fn classic_recipient_kind(s: &str) -> Option<&'static str> {
+    // X25519's Bech32 prefix is `age`, and Bech32 data never contains `1`.
+    // Plugin and post-quantum prefixes like `age1pq` add another `1`.
+    let x25519 = s
+        .strip_prefix("age1")
+        .is_some_and(|data| !data.contains('1'));
+
+    if s.starts_with("ssh-ed25519 ") || s.starts_with("ssh-rsa ") {
+        Some("SSH")
+    } else if s.starts_with("age1tag1") {
+        Some("P-256 tag")
+    } else if x25519 {
+        Some("X25519")
+    } else {
+        None
+    }
 }
 
 impl Provider for AgeProvider {
@@ -486,12 +532,33 @@ mod tests {
     use super::*;
     use url::Url;
 
-    // Throwaway x25519 identity used only by these tests
-    const TEST_IDENTITY: &str = concat!(
+    // Throwaway classical identities and files encrypted to them
+    const TEST_CLASSIC_IDENTITY: &str = concat!(
         "# public key: age1rcq2v5ckqn2r538m8qxz0xhx2am83zhxr60yfvmlsugkt6tygpcss829at\n",
         "AGE-SECRET-KEY-15SFU79V44S2N3G4HKMG578KN5VXWM4GNLZUWVLY2Z8ENUPUCNWXQPQ5X33\n",
     );
-    const TEST_RECIPIENT: &str = "age1rcq2v5ckqn2r538m8qxz0xhx2am83zhxr60yfvmlsugkt6tygpcss829at";
+    const TEST_CLASSIC_RECIPIENT: &str =
+        "age1rcq2v5ckqn2r538m8qxz0xhx2am83zhxr60yfvmlsugkt6tygpcss829at";
+    // `API_KEY=classic`, encrypted to TEST_CLASSIC_RECIPIENT
+    const TEST_CLASSIC_FILE: &str = "\
+-----BEGIN AGE ENCRYPTED FILE-----
+YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBtYXFrQjVOYS90S25qbVRr
+MmJsNmZIbWJ3UUNpMmtCNjdQT3ZQTlBDQUU0CndzSEYwY3IyMGZEdmRnbE9JNFda
+TlJ6dzFmalNqOTJQK0ZRU1RGdHA1eW8KLS0tIGR3SmY4ZjFuTjR6NG05cEFidnBC
+NWZhQ3dkTUhBSmtZL080M25nMDI0R1EKLnZshXzhZLozwg/s2kP5Pw7H0VqV+BNn
+L5ErOw3+zEqFB7YSECaRyIUlmCwLPHC5
+-----END AGE ENCRYPTED FILE-----
+";
+    // `API_KEY=classic`, encrypted to TEST_SSH_RECIPIENT
+    const TEST_SSH_FILE: &str = "\
+-----BEGIN AGE ENCRYPTED FILE-----
+YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNzaC1lZDI1NTE5IFBZWDRvdyBEaHpw
+cWk1d2Ezc003TkNiRVl5QzBmV29PQllhVmdTUkZRaGFoTVJ5NVhVCi9xamg5UUZE
+S3RmYjR1OXUxVlFsZ1JQTHR3T25TVHlyais3VEh6V25YRjQKLS0tIExzZWV5cmFl
+RmRNd09rZllaaXpPM2pXWXZ0NjdPRWlXcEZHUmhVSnJNTzAKJJGAJ4tfgqUWiIxw
+DPMQietZ8awbIxsOjhZy5DfcB9HfCZuLBqWUz9cmJsmzQcZw
+-----END AGE ENCRYPTED FILE-----
+";
     const TEST_SSH_IDENTITY: &str = "\
 -----BEGIN OPENSSH PRIVATE KEY-----
 b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
@@ -576,15 +643,28 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
     }
 
     #[test]
-    fn parses_native_tagged_recipients_without_plugins() {
-        for encoded in [TEST_TAG_RECIPIENT, TEST_TAGPQ_RECIPIENT] {
+    fn parse_recipient_rejects_classical_recipients() {
+        for encoded in [
+            TEST_CLASSIC_RECIPIENT,
+            TEST_SSH_RECIPIENT,
+            TEST_TAG_RECIPIENT,
+        ] {
+            let error = parse_recipient(encoded).err().unwrap().to_string();
+            assert!(error.contains("classical"), "{error}");
+        }
+    }
+
+    #[test]
+    fn parses_native_post_quantum_recipients_without_plugins() {
+        let pq = age::pq::Identity::generate().to_public().to_string();
+        for encoded in [pq.as_str(), TEST_TAGPQ_RECIPIENT] {
             let recipient = parse_recipient(encoded).unwrap();
             let encryptor =
                 Encryptor::with_recipients(std::iter::once(recipient.as_ref() as &dyn Recipient))
                     .unwrap();
             let mut ciphertext = Vec::new();
             let mut writer = encryptor.wrap_output(&mut ciphertext).unwrap();
-            writer.write_all(b"tagged recipient").unwrap();
+            writer.write_all(b"post-quantum recipient").unwrap();
             writer.finish().unwrap();
             assert!(!ciphertext.is_empty());
         }
@@ -614,16 +694,18 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
         assert!(!reparsed.armor);
     }
 
-    fn write_identity(dir: &Path) -> PathBuf {
+    fn write_identity(dir: &Path) -> (PathBuf, String) {
+        use age::secrecy::ExposeSecret;
+        let identity = age::pq::Identity::generate();
         let key = dir.join("key.txt");
-        std::fs::write(&key, TEST_IDENTITY).unwrap();
-        key
+        std::fs::write(&key, identity.to_string().expose_secret()).unwrap();
+        (key, identity.to_public().to_string())
     }
 
     #[test]
     fn solo_round_trip_preserves_other_keys() {
         let dir = tempfile::tempdir().unwrap();
-        let key = write_identity(dir.path());
+        let (key, _) = write_identity(dir.path());
         let provider = AgeProvider::new(AgeConfig {
             path: dir.path().join("secrets.age"),
             identity_path: Some(key),
@@ -665,7 +747,7 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
     #[test]
     fn delete_removes_one_key_and_preserves_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let key = write_identity(dir.path());
+        let (key, _) = write_identity(dir.path());
         let provider = AgeProvider::new(AgeConfig {
             path: dir.path().join("secrets.age"),
             identity_path: Some(key),
@@ -699,7 +781,7 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
     #[test]
     fn delete_of_nothing_neither_creates_nor_rewrites_the_blob() {
         let dir = tempfile::tempdir().unwrap();
-        let key = write_identity(dir.path());
+        let (key, _) = write_identity(dir.path());
         let provider = AgeProvider::new(AgeConfig {
             path: dir.path().join("secrets.age"),
             identity_path: Some(key),
@@ -727,7 +809,7 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
     #[test]
     fn armor_false_writes_binary_and_reads_back() {
         let dir = tempfile::tempdir().unwrap();
-        let key = write_identity(dir.path());
+        let (key, _) = write_identity(dir.path());
         let provider = AgeProvider::new(AgeConfig {
             path: dir.path().join("secrets.age"),
             identity_path: Some(key),
@@ -745,9 +827,9 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
     #[test]
     fn team_recipients_file_round_trip() {
         let dir = tempfile::tempdir().unwrap();
-        let key = write_identity(dir.path());
+        let (key, recipient) = write_identity(dir.path());
         let roster = dir.path().join("roster.recipients");
-        std::fs::write(&roster, format!("# team\n{}\n", TEST_RECIPIENT)).unwrap();
+        std::fs::write(&roster, format!("# team\n{recipient}\n")).unwrap();
 
         let provider = AgeProvider::new(AgeConfig {
             path: dir.path().join("team.age"),
@@ -766,15 +848,41 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
     }
 
     #[test]
-    fn ssh_identity_and_recipient_round_trip() {
+    fn classic_identity_reads_existing_file_but_cannot_write() {
         let dir = tempfile::tempdir().unwrap();
-        let roster = dir.path().join("roster.recipients");
-        std::fs::write(&roster, format!("{}\n", TEST_SSH_RECIPIENT)).unwrap();
+        let key = dir.path().join("key.txt");
+        std::fs::write(&key, TEST_CLASSIC_IDENTITY).unwrap();
+        let path = dir.path().join("classic.age");
+        std::fs::write(&path, TEST_CLASSIC_FILE).unwrap();
+
+        let provider = AgeProvider::new(AgeConfig {
+            path,
+            identity_path: Some(key),
+            recipients_file: None,
+            armor: true,
+        });
+        let addr = Address::convention("proj", "default", "API_KEY");
+        assert_eq!(
+            provider.get(addr).unwrap().unwrap().expose_secret(),
+            b"classic"
+        );
+        let error = provider
+            .set(addr, &SecretBytes::from_utf8("new"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("classical (X25519)"), "{error}");
+    }
+
+    #[test]
+    fn ssh_identity_reads_existing_file_but_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ssh.age");
+        std::fs::write(&path, TEST_SSH_FILE).unwrap();
 
         let mut provider = AgeProvider::new(AgeConfig {
-            path: dir.path().join("ssh.age"),
+            path,
             identity_path: None,
-            recipients_file: Some(roster),
+            recipients_file: None,
             armor: true,
         });
         let mut credentials = ProviderCredentials::new();
@@ -785,13 +893,14 @@ AAAEADBJvjZT8X6JRJI8xVq/1aU8nMVgOtVnmdwqWwrSlXG3sKLqeplhpW+uObz5dvMgjz
         provider.with_credentials(credentials);
 
         let addr = Address::convention("proj", "default", "API_KEY");
-        provider
-            .set(addr, &SecretBytes::from_utf8("ssh-secret"))
-            .unwrap();
-
         assert_eq!(
             provider.get(addr).unwrap().unwrap().expose_secret(),
-            b"ssh-secret"
+            b"classic"
         );
+        let error = provider
+            .set(addr, &SecretBytes::from_utf8("new"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("SSH key"), "{error}");
     }
 }

@@ -30,9 +30,7 @@ current recipients.
 
 ## Quick start
 
-Use an age v1.3 hybrid post-quantum key for new setups. SecretSpec's Rust age
-library currently accesses this key type through the non-interactive
-`age-plugin-pq` compatibility plugin:
+Use a hybrid post-quantum key from age v1.3 or later:
 
 ```bash
 $ mkdir -p "$HOME/.config/age"
@@ -40,13 +38,11 @@ $ mkdir -p "$HOME/.config/age"
 $ age-keygen -pq -o "$HOME/.config/age/keys.txt"
 Public key: age1pq1...
 
-$ age-plugin-pq -identity -o "$HOME/.config/age/plugin-identity.txt" "$HOME/.config/age/keys.txt"
-
-$ secretspec set DATABASE_URL --provider "age://secrets.age?identity=$HOME/.config/age/plugin-identity.txt"
+$ secretspec set DATABASE_URL --provider "age://secrets.age?identity=$HOME/.config/age/keys.txt"
 Enter value for DATABASE_URL: postgresql://localhost/mydb
 ✓ Secret 'DATABASE_URL' saved to age (profile: default)
 
-$ secretspec get DATABASE_URL --provider "age://secrets.age?identity=$HOME/.config/age/plugin-identity.txt"
+$ secretspec get DATABASE_URL --provider "age://secrets.age?identity=$HOME/.config/age/keys.txt"
 ```
 
 With no recipients configured the blob is encrypted to your own identity, so the same key that reads it also writes it.
@@ -55,10 +51,7 @@ With no recipients configured the blob is encrypted to your own identity, so the
 
 ### Prerequisites
 
-- An age identity. For new keys, age's hybrid ML-KEM-768 + X25519 key generated
-  by `age-keygen -pq` is recommended for post-quantum protection.
-- `age-plugin-pq` on `PATH` when using the recommended hybrid key with
-  SecretSpec's current Rust age library
+- An age identity, such as the X-Wing (ML-KEM-768 + X25519) key that `age-keygen -pq` generates
 - Build with `--features age`
 
 ### Identity
@@ -69,31 +62,26 @@ The private key is resolved from the first of these sources: the `identity` prov
 
 Recipients are age public keys and are never secret, so they are configured rather than supplied as credentials. With no `?recipients-file=`, the blob is encrypted to the public key derived from your own identity. To share the file, point `?recipients-file=` at a roster file listing every recipient.
 
-A roster is a plain text file in age's recipients format: one recipient per line, `#` for comments, blank lines ignored. Recipients may be classic `age1...` keys, hybrid `age1pq1...` keys, native tagged `age1tag...`/`age1tagpq...` recipients, or `ssh-ed25519`/`ssh-rsa` keys. Hybrid `age1pq1...` encryption requires `age-plugin-pq`; tagged recipients are parsed natively before the generic plugin fallback.
+A roster is a plain text file in age's recipients format, which lists one recipient per line and ignores blank lines and `#` comments. Recipients must be hybrid `age1pq1...` keys, tagged `age1tagpq1...` recipients, or plugin recipients (0.23+). SecretSpec rejects classic `age1...`, `age1tag1...`, and `ssh-ed25519`/`ssh-rsa` recipients with an error naming the recipient.
 
 ```text title="secrets.age.recipients"
 # alice
-age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+age1pq1...
 # a deploy host
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI...
+age1pq1...
 ```
 
 Because an age file does not record its recipients, every write re-encrypts to whatever `?recipients-file=` names at that moment. Keep that file complete and committed so a write never drops a reader. When the roster changes, run a write against each secret to re-encrypt it to the new set.
 
-### Plugins and post-quantum keys
+### Plugins
 
-Native X25519 and SSH identities are supported directly. Plugin identities and recipients work when their `age-plugin-*` binary is on `PATH` **and the plugin operation is non-interactive**. SecretSpec currently supplies no age callback UI, so plugins that issue `confirm`, `request-public`, or `request-secret` requests can fail. A plugin that handles interaction entirely through its own OS UI may still work.
+Plugin identities and recipients work when their `age-plugin-*` binary is on `PATH` **and the plugin operation is non-interactive**. SecretSpec currently supplies no age callback UI, so plugins that issue `confirm`, `request-public`, or `request-secret` requests can fail. A plugin that handles interaction entirely through its own OS UI may still work.
 
-Post-quantum keys need one conversion step. SecretSpec is built on the Rust age library, which does not yet read the native `AGE-SECRET-KEY-PQ-1` identity form that `age-keygen -pq` writes. Convert it to the plugin form once; `-o` creates the new secret identity file with mode `0600` and refuses to overwrite it:
+SecretSpec reads `AGE-SECRET-KEY-PQ-1...` identities natively (0.23+) and also accepts identities converted with `age-plugin-pq`.
 
-```bash
-$ age-plugin-pq -identity -o "$HOME/.config/age/plugin-identity.txt" "$HOME/.config/age/keys.txt"
-```
+### Classic keys
 
-Use only post-quantum recipients (`age1pq1...` or `age1tagpq1...`) together in
-a roster. Age intentionally rejects a mixture of post-quantum and classic
-recipients, because the classic recipient would remove the file's
-post-quantum protection.
+Since 0.23, SecretSpec encrypts only to post-quantum recipients. X25519 and SSH identities can still decrypt files that were encrypted to them, so existing files stay readable, and reading one prints a warning. Writing fails until the identity and roster are post-quantum. To migrate, generate a key with `age-keygen -pq`, switch the identity and roster to it, and run a write against each secret to re-encrypt the file.
 
 ## Provider credentials
 

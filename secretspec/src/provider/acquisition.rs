@@ -58,11 +58,10 @@ pub(crate) trait Issuer: Send + Sync {
     allow(dead_code, reason = "constructed by issuer implementations")
 )]
 pub(crate) enum IssueFailure {
-    NotApplied(SecretSpecError),
-    Applied {
-        handle: SecretBytes,
-        error: SecretSpecError,
-    },
+    // Keep backend diagnostics out of the public error path. Responses may
+    // echo an authentication credential, a partial output or a cleanup handle.
+    NotApplied,
+    Applied { handle: SecretBytes },
     Unknown,
 }
 
@@ -126,10 +125,16 @@ impl Registration {
         for (target, members) in groups {
             let generation = match owner.client.issue(target) {
                 Ok(generation) => generation,
-                Err(IssueFailure::NotApplied(error)) => return Err(error),
-                Err(IssueFailure::Applied { handle, error }) => {
+                Err(IssueFailure::NotApplied) => {
+                    return Err(SecretSpecError::ProviderOperationFailed(
+                        "dynamic issuance failed before creating a credential".into(),
+                    ));
+                }
+                Err(IssueFailure::Applied { handle }) => {
                     owner.handles.push(handle);
-                    return Err(error);
+                    return Err(SecretSpecError::ProviderOperationFailed(
+                        "issuer created a credential but could not deliver it".into(),
+                    ));
                 }
                 Err(IssueFailure::Unknown) => {
                     return Err(SecretSpecError::ProviderOperationFailed(
@@ -234,19 +239,8 @@ mod tests {
             let handle = SecretBytes::from_utf8(target);
             match target {
                 "lost" => return Err(IssueFailure::Unknown),
-                "denied" => {
-                    return Err(IssueFailure::NotApplied(
-                        SecretSpecError::ProviderOperationFailed("denied".into()),
-                    ));
-                }
-                "undecodable" => {
-                    return Err(IssueFailure::Applied {
-                        handle,
-                        error: SecretSpecError::ProviderOperationFailed(
-                            "malformed response".into(),
-                        ),
-                    });
-                }
+                "denied" => return Err(IssueFailure::NotApplied),
+                "undecodable" => return Err(IssueFailure::Applied { handle }),
                 _ => {}
             }
             let mut fields = HashMap::new();
@@ -313,6 +307,56 @@ bootstrap = "env://"
 targets = ["orders"]
 ambient_env = ["SS_ISSUER_PARENT", "SS_ISSUER_UNUSED"]
 "#;
+
+    #[test]
+    fn login_checks_the_operator_destination_before_offering_a_prompt() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let directory = tempfile::tempdir().unwrap();
+        let location = url::Url::from_directory_path(directory.path()).unwrap();
+        let trusted = GRANT.replace("env://", location.as_str());
+        let project = trusted.replace("defaults.providers", "providers");
+        for (providers, global) in [
+            (project.clone(), ""),
+            (
+                project.replace("://authenticated", "://elsewhere"),
+                trusted.as_str(),
+            ),
+            (project.replace("SS_ISSUER_TOKEN", "another-item"), &trusted),
+            ("[providers]\nbootstrap = 'file:./project'".into(), &trusted),
+        ] {
+            let secrets = configured(USER, &providers, global);
+            assert!(secrets.declared_provider_credentials("db").is_err());
+        }
+        let readonly = configured(USER, "", GRANT);
+        assert!(
+            readonly
+                .declared_provider_credentials("db")
+                .unwrap_err()
+                .to_string()
+                .contains("read-only")
+        );
+        let secrets = configured(USER, "", &trusted);
+        let credentials = secrets.declared_provider_credentials("db").unwrap();
+        assert_eq!(credentials.len(), 1);
+        assert_eq!(
+            credentials[0].1.reference.as_ref().unwrap().item,
+            "SS_ISSUER_TOKEN"
+        );
+        assert!(events().is_empty());
+    }
+
+    #[test]
+    fn issuer_credentials_cannot_be_read_through_the_storage_broker() {
+        let _lock = crate::tests::scrub_resolution_env();
+        let _token = crate::tests::EnvVarGuard::set("SS_ISSUER_TOKEN", "operator token");
+        let secrets = configured(USER, "", GRANT);
+        assert!(
+            secrets
+                .resolve_provider_credentials("db", "default")
+                .is_err()
+        );
+        assert!(events().is_empty());
+    }
 
     #[test]
     fn preflights_every_grant_before_reading_any_bootstrap_credential() {
@@ -636,7 +680,11 @@ secrets = ["DSN"]"#
                 "sh".into(),
                 marker.to_str().unwrap().into(),
             ];
-            assert!(secrets.run_command(command).is_err());
+            let error = secrets.run_command(command).unwrap_err();
+            if target == "undecodable" {
+                assert!(error.to_string().contains("could not deliver"));
+                assert!(!format!("{error} {error:?}").contains(target));
+            }
             assert!(!marker.exists());
             let mut expected = vec![
                 "login".to_owned(),

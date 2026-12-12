@@ -90,6 +90,16 @@ impl BootstrapSource {
         }
     }
 
+    #[cfg(any(feature = "cli", test))]
+    pub fn check_writable(&self, address: Address<'_>) -> Result<()> {
+        match self {
+            Self::File(provider) => provider.check_writable(address),
+            Self::Env(_) | Self::Systemd => Err(SecretSpecError::ProviderOperationFailed(
+                "the issuer's credential source is read-only".into(),
+            )),
+        }
+    }
+
     pub fn read(
         &self,
         address: Address<'_>,

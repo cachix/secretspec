@@ -3909,49 +3909,63 @@ impl Secrets {
         }
     }
 
-    /// Authorize the complete run before a storage read, login or issuance.
-    /// The project can select a target but cannot grant itself access to one.
+    /// Both login and run must pin the destination of every credential before
+    /// prompting, reading a store, or using the issuer's ambient identity.
+    fn authorize_issuer<'a>(
+        &self,
+        alias: &str,
+        uri: &str,
+        mut targets: impl Iterator<Item = &'a str>,
+    ) -> Result<(
+        &crate::config::IssuancePolicy,
+        HashMap<String, BootstrapSource>,
+    )> {
+        let denied = || {
+            SecretSpecError::ProviderOperationFailed(
+                "issuer authorization denied: check the alias in [defaults.providers] \
+                 and its permitted targets in the user-global [issuance] table"
+                    .into(),
+            )
+        };
+        let global = self.global_config.as_ref().ok_or_else(denied)?;
+        let policy = global.issuance.get(alias).ok_or_else(denied)?;
+        let aliases = global.defaults.providers.as_ref().ok_or_else(denied)?;
+        let pinned = aliases.get(alias).ok_or_else(denied)?;
+        let effective = self.lookup_provider_alias_entry(alias).ok_or_else(denied)?;
+        if pinned.is_cached()
+            || effective.is_cached()
+            || pinned.uri != uri
+            || pinned.credentials != effective.credentials
+            || policy.targets.is_empty()
+            || targets.any(|target| !policy.targets.contains(target))
+        {
+            return Err(denied());
+        }
+        let mut sources = HashMap::new();
+        for (name, source) in sorted_credential_entries(&pinned.credentials) {
+            let trusted = aliases.get(&source.provider);
+            if self.lookup_provider_alias_entry(&source.provider) != trusted
+                || self.is_issuer(&source.provider)
+                || trusted.is_some_and(|alias| alias.is_cached() || !alias.credentials.is_empty())
+            {
+                return Err(denied());
+            }
+            let uri = trusted.map_or(source.provider.as_str(), |alias| &alias.uri);
+            let address = source.address(self.project_name(), name);
+            sources.insert(name.clone(), BootstrapSource::plan(uri, address)?);
+        }
+        Ok((policy, sources))
+    }
+
+    /// Check all aliases before the first read, even when a later one is denied.
     fn authorize_issuances<'a>(
         &self,
         plan: &'a ResolutionPlan,
     ) -> Result<Vec<AuthorizedIssuance<'a, '_>>> {
         let mut authorized = Vec::new();
         for (alias, group) in plan.issuances() {
-            let denied = || {
-                SecretSpecError::ProviderOperationFailed(
-                    "issuer authorization denied: check the alias in [defaults.providers] \
-                 and its permitted targets in the user-global [issuance] table"
-                        .into(),
-                )
-            };
-            let global = self.global_config.as_ref().ok_or_else(denied)?;
-            let policy = global.issuance.get(alias).ok_or_else(denied)?;
-            let aliases = global.defaults.providers.as_ref().ok_or_else(denied)?;
-            let pinned = aliases.get(alias).ok_or_else(denied)?;
-            let effective = self.lookup_provider_alias_entry(alias).ok_or_else(denied)?;
-            if pinned.is_cached()
-                || pinned.uri != group.uri
-                || pinned.credentials != effective.credentials
-                || group
-                    .targets
-                    .keys()
-                    .any(|target| !policy.targets.contains(*target))
-            {
-                return Err(denied());
-            }
-            let mut sources = HashMap::new();
-            for (name, source) in sorted_credential_entries(&pinned.credentials) {
-                let trusted = aliases.get(&source.provider);
-                if self.lookup_provider_alias_entry(&source.provider) != trusted
-                    || trusted
-                        .is_some_and(|alias| alias.is_cached() || !alias.credentials.is_empty())
-                {
-                    return Err(denied());
-                }
-                let uri = trusted.map_or(source.provider.as_str(), |alias| &alias.uri);
-                let address = source.address(self.project_name(), name);
-                sources.insert(name.clone(), BootstrapSource::plan(uri, address)?);
-            }
+            let (policy, sources) =
+                self.authorize_issuer(alias, group.uri, group.targets.keys().copied())?;
             authorized.push(AuthorizedIssuance {
                 alias,
                 group,
@@ -3978,6 +3992,8 @@ impl Secrets {
         spec: &str,
         profile: &str,
     ) -> Result<ProviderCredentials> {
+        // Issuers must go through the authorized, environment-tracking reader.
+        self.ensure_provider_use_allowed(spec, true)?;
         // Reuse a store when several credentials come from the same provider.
         let mut sources: HashMap<String, Box<dyn ProviderTrait>> = HashMap::new();
         self.read_configured_credentials(spec, profile, |_, source, address| {
@@ -4082,6 +4098,13 @@ impl Secrets {
         let entry = self
             .lookup_provider_alias_entry(alias)
             .ok_or_else(|| SecretSpecError::ProviderNotFound(alias.to_string()))?;
+        if self.is_issuer(alias) {
+            // Login provisions the alias without requesting any particular role.
+            let (_, sources) = self.authorize_issuer(alias, &entry.uri, std::iter::empty())?;
+            for (name, source) in sorted_credential_entries(&entry.credentials) {
+                sources[name].check_writable(source.address(self.project_name(), name))?;
+            }
+        }
         Ok(entry
             .credentials()
             .map(sorted_credential_entries)
@@ -5151,6 +5174,15 @@ impl Secrets {
         }
         if crate::provider::acquisition::ISSUERS.is_empty() {
             return false;
+        }
+        if self
+            .global_config
+            .as_ref()
+            .and_then(|global| global.defaults.providers.as_ref())
+            .and_then(|aliases| aliases.get(spec))
+            .is_some_and(|alias| crate::provider::acquisition::registration(&alias.uri).is_some())
+        {
+            return true;
         }
         let uri = self
             .lookup_provider_alias_entry(spec)

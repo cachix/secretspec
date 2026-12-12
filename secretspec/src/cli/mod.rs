@@ -1564,7 +1564,11 @@ pub fn main() -> Result<()> {
                                 .into_diagnostic()?;
                             println!("✓ stored {credential_name} in {location}");
                         }
-                        if provider_reads {
+                        if app.is_issuer(&name) {
+                            println!(
+                                "Issuer authentication will be verified on the next authorized run."
+                            );
+                        } else if provider_reads {
                             println!(
                                 "\nRun 'secretspec check --provider {name}' to verify authentication."
                             );

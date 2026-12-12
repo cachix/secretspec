@@ -246,6 +246,14 @@ $ secretspec config global provider remove prod_vault  # 0.17+
 ```
 
 ### config provider login
+
+<VersionCompatibility version="0.23" kind="changed">
+For a [dynamic issuer](/reference/configuration/#dynamic-issuer-authorization),
+login checks the user-global grant, issuer URI, and credential destinations
+before prompting. Only a pinned, writable file source accepts a credential.
+The initial implementation has a test issuer only.
+</VersionCompatibility>
+
 <VersionCompatibility version="0.15" kind="changed">
 
 In

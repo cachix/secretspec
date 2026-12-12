@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `openpgp_private_key` generates `mldsa65-ed25519` and `mldsa87-ed448` keys.
+
+### Changed
+
+- `openpgp_private_key` generates post-quantum v6 `mldsa65-ed25519` keys by
+  default instead of v4 Ed25519 keys. GnuPG cannot yet read v6 keys, so set
+  `algorithm = "ed25519"` for keys used with GnuPG. Generating a classical
+  `ed25519` or `rsa` key prints a warning.
+
 ### Fixed
 
 - The Haskell SDK locates `libsecretspec` through `pkg-config` by default.

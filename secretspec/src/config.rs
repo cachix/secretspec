@@ -1697,7 +1697,7 @@ pub struct GenerateOptions {
     pub bits: Option<usize>,
     /// OpenPGP or SSH algorithm (0.21+), or JWK or mnemonic algorithm (0.22+).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(extend("enum" = ["ed25519", "rsa", "p256", "bip39"]))]
+    #[schemars(extend("enum" = ["ed25519", "rsa", "p256", "bip39", "mldsa65-ed25519", "mldsa87-ed448"]))]
     pub algorithm: Option<String>,
     /// OpenPGP User ID bound to a generated certificate (0.21+).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1735,6 +1735,7 @@ pub struct GenerateOptions {
     pub valid_for: Option<String>,
 }
 
+pub(crate) const OPENPGP_DEFAULT_ALGORITHM: &str = "mldsa65-ed25519";
 pub(crate) const OPENPGP_RSA_DEFAULT_BITS: usize = 3072;
 pub(crate) const OPENPGP_RSA_MIN_BITS: usize = 2048;
 pub(crate) const OPENPGP_RSA_MAX_BITS: usize = 8192;
@@ -3073,8 +3074,12 @@ impl Secret {
                     );
                 }
 
-                match opts.algorithm.as_deref().unwrap_or("ed25519") {
-                    "ed25519" => {
+                match opts
+                    .algorithm
+                    .as_deref()
+                    .unwrap_or(OPENPGP_DEFAULT_ALGORITHM)
+                {
+                    "mldsa65-ed25519" | "mldsa87-ed448" | "ed25519" => {
                         if opts.bits.is_some() {
                             return Err(
                                 "generate.bits is only valid when generate.algorithm = \"rsa\""
@@ -3092,7 +3097,8 @@ impl Secret {
                     }
                     algorithm => {
                         return Err(format!(
-                            "unknown OpenPGP algorithm '{algorithm}'; expected `ed25519` or `rsa`"
+                            "unknown OpenPGP algorithm '{algorithm}'; expected `mldsa65-ed25519`, \
+                             `mldsa87-ed448`, `ed25519`, or `rsa`"
                         ));
                     }
                 }

@@ -1433,7 +1433,7 @@ for binary output.
 | `uuid` | UUID v4 (36 chars) | none |
 | `command` | stdout of command; exact bytes in 0.21+ | `command` (string, required) |
 | `rsa_private_key` | 2048-bit RSA private key (PKCS1 PEM) | `bits` (int) |
-| `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP v4 transferable secret key | `user_id` (required), `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
+| `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP transferable secret key | `user_id` (required), `algorithm` (`"mldsa65-ed25519"`, `"mldsa87-ed448"`, `"ed25519"`, or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
 | `ssh_private_key` (0.21+) | Unencrypted OpenSSH Ed25519 private key | `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `comment` (string) |
 | `wireguard_private_key` (0.22+) | Base64-encoded WireGuard private key | none |
 | `jwk_private_key` (0.22+) | Ed25519 private signing JWK | `algorithm` (`"ed25519"`, `"p256"`, or `"rsa"`), `bits` (RSA only), `kid` (string) |
@@ -1445,11 +1445,20 @@ for binary output.
 <VersionCompatibility version="0.21" />
 
 `openpgp_private_key` is generated entirely in Rust and does not invoke GnuPG.
-The default `algorithm = "ed25519"` creates an Ed25519 certification-only
-primary key plus separate Ed25519 signing and/or Curve25519 encryption subkeys.
-For compatibility with RSA-only consumers, `algorithm = "rsa"` uses RSA for
-the primary key and all requested subkeys. RSA defaults to 3072 bits;
-`bits` accepts 2048 through 8192 and is invalid with `"ed25519"`.
+The default `algorithm = "mldsa65-ed25519"` (0.23+) creates a v6 key with an
+ML-DSA-65 + Ed25519 certification-only primary key plus separate ML-DSA-65 +
+Ed25519 signing and/or ML-KEM-768 + X25519 encryption subkeys, and
+`"mldsa87-ed448"` uses ML-DSA-87 + Ed448 and ML-KEM-1024 + X448 instead.
+`"ed25519"` creates a v4 key with Ed25519 and Curve25519, and `"rsa"` creates a
+v4 key with RSA for the primary key and all requested subkeys. RSA defaults to
+3072 bits; `bits` accepts 2048 through 8192 and is invalid with every other
+algorithm.
+
+:::caution[Classical OpenPGP keys]
+SecretSpec prints a warning when it generates `ed25519` or `rsa` keys. Use them
+only where post-quantum keys are unsupported, such as with GnuPG, which cannot
+read v6 keys.
+:::
 
 Omitting `capabilities` selects both; the list must otherwise contain `"sign"`,
 `"encrypt"`, or both without duplicates. `generate = true` is invalid because
@@ -1535,8 +1544,8 @@ chain, and password protected PFX values with `from`; see
 - `generate` and `default` cannot both be set on the same secret
 - `type = "command"` requires `generate = { command = "..." }` (not just `generate = true`)
 - `type = "openpgp_private_key"` (0.21+) requires `generate.user_id`; omitted
-  `algorithm` and `capabilities` default to Ed25519/Curve25519 and both
-  signing and encryption, respectively
+  `algorithm` and `capabilities` default to ML-DSA-65 + Ed25519 (0.23+;
+  Ed25519/Curve25519 before) and both signing and encryption, respectively
 - `type = "ssh_private_key"` (0.21+) defaults to Ed25519; RSA generation is
   available with `generate = { algorithm = "rsa", bits = 4096 }`
 - `passphrase`, `mnemonic`, `wireguard_private_key`, `jwk_private_key`, `age_identity`, and `x509_identity`

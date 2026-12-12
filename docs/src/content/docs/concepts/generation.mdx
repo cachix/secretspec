@@ -31,7 +31,7 @@ REQUEST_ID = { description = "Request ID prefix", type = "uuid", generate = true
 | `uuid` | UUID v4 (36 chars) | none |
 | `command` | stdout of command; exact bytes in 0.21+ | `command` (string, required) |
 | `rsa_private_key` | 2048-bit RSA private key (PKCS1 PEM) | `bits` (int) |
-| `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP transferable secret key | `user_id` (required), `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
+| `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP transferable secret key | `user_id` (required), `algorithm` (`"mldsa65-ed25519"`, `"mldsa87-ed448"`, `"ed25519"`, or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
 | `ssh_private_key` (0.21+) | Unencrypted OpenSSH Ed25519 private key | `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `comment` (string) |
 | `wireguard_private_key` (0.22+) | Base64-encoded WireGuard private key | none |
 | `jwk_private_key` (0.22+) | Ed25519 private signing JWK | `algorithm` (`"ed25519"`, `"p256"`, or `"rsa"`), `bits` (RSA only), `kid` (string) |
@@ -60,10 +60,11 @@ MONGO_KEY = { description = "MongoDB keyfile", type = "command", generate = { co
 
 <VersionCompatibility version="0.21" />
 
-`openpgp_private_key` generates a GnuPG-compatible OpenPGP v4 key entirely in
-process; neither `gpg` nor another executable is required. Its modern default
-uses an Ed25519 certification-only primary key and puts routine operations on
-separate Ed25519 signing and Curve25519 encryption subkeys.
+`openpgp_private_key` generates an OpenPGP key entirely in process; neither
+`gpg` nor another executable is required. Since 0.23 the default is a v6 key
+with a post-quantum ML-DSA-65 + Ed25519 certification-only primary key and
+separate ML-DSA-65 + Ed25519 signing and ML-KEM-768 + X25519 encryption
+subkeys.
 
 The User ID is required. With no `capabilities`, SecretSpec creates both
 signing and encryption subkeys:
@@ -75,22 +76,36 @@ GENERAL_KEY = { description = "Service OpenPGP key", type = "openpgp_private_key
 # A signing-only key has no encryption subkey.
 RELEASE_KEY = { description = "Release signing key", type = "openpgp_private_key", generate = { user_id = "Release Bot <releases@example.com>", capabilities = ["sign"] } }
 
-# RSA is available for consumers that require it; 3072 bits is the default.
-LEGACY_KEY = { description = "Legacy-compatible OpenPGP key", type = "openpgp_private_key", generate = { user_id = "Legacy Bot <legacy@example.com>", algorithm = "rsa", bits = 4096 } }
+# GnuPG reads only v4 keys.
+GPG_KEY = { description = "GnuPG-compatible OpenPGP key", type = "openpgp_private_key", generate = { user_id = "Legacy Bot <legacy@example.com>", algorithm = "ed25519" } }
 ```
 
-`capabilities` must be a non-empty list containing `"sign"`, `"encrypt"`, or
-both without duplicates. `algorithm` defaults to `"ed25519"`. Selecting
-`"rsa"` uses RSA for the primary key and every requested subkey; `bits`
-defaults to 3072 and accepts values from 2048 through 8192. `bits` is invalid
-with `"ed25519"`.
+`algorithm` selects the key version and the algorithms of the primary key and
+subkeys:
+
+| `algorithm` | Key version | Primary key and signing subkey | Encryption subkey |
+|---|---|---|---|
+| `"mldsa65-ed25519"` (default) | v6 | ML-DSA-65 + Ed25519 | ML-KEM-768 + X25519 |
+| `"mldsa87-ed448"` | v6 | ML-DSA-87 + Ed448 | ML-KEM-1024 + X448 |
+| `"ed25519"` | v4 | Ed25519 | Curve25519 |
+| `"rsa"` | v4 | RSA | RSA |
+
+:::caution[Classical OpenPGP keys]
+SecretSpec prints a warning when it generates `ed25519` or `rsa` keys. Use them
+only where post-quantum keys are unsupported, such as with GnuPG, which cannot
+read v6 keys.
+:::
+
+`bits` sets the RSA key size, defaults to 3072, and accepts values from 2048
+through 8192; it is invalid with every other algorithm. `capabilities` must be
+a non-empty list containing `"sign"`, `"encrypt"`, or both without duplicates.
 
 The result is one `-----BEGIN PGP PRIVATE KEY
-BLOCK-----` value that can be imported by GnuPG and other OpenPGP tools. It has
-no OpenPGP passphrase and no expiration; protect it with an encrypted provider
-and rotate it according to the consuming system's policy. Set `as_path = true`
-when a command needs a temporary key file rather than the armored value in an
-environment variable.
+BLOCK-----` value that OpenPGP tools supporting its key version can import. It
+has no OpenPGP passphrase and no expiration; protect it with an encrypted
+provider and rotate it according to the consuming system's policy. Set
+`as_path = true` when a command needs a temporary key file rather than the
+armored value in an environment variable.
 
 ### SSH private keys {/* #ssh-private-keys-021 */}
 

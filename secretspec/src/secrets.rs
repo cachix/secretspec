@@ -6928,6 +6928,14 @@ impl Secrets {
         } else {
             GeneratedValue::Text(crate::generator::generate(secret_type, gen_config)?)
         };
+        if secret_type == "openpgp_private_key"
+            && let Some(algorithm) = crate::generator::classical_openpgp_algorithm(gen_config)
+        {
+            warn(format_args!(
+                "{name} is a classical {algorithm} OpenPGP key. Use a post-quantum mldsa65-ed25519 \
+                 or mldsa87-ed448 key when possible."
+            ));
+        }
 
         // Store the generated value at the plan's address, through the plan's
         // write route: the same decisions every other write path executes.

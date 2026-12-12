@@ -1002,7 +1002,7 @@ impl Generation {
     pub fn openpgp_private_key(user_id: impl Into<String>) -> Self {
         Self::OpenPgpPrivateKey {
             user_id: user_id.into(),
-            algorithm: OpenPgpAlgorithm::Ed25519,
+            algorithm: OpenPgpAlgorithm::MlDsa65Ed25519,
             capabilities: vec![OpenPgpCapability::Sign, OpenPgpCapability::Encrypt],
         }
     }
@@ -1287,15 +1287,23 @@ impl SshKeyAlgorithm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OpenPgpAlgorithm {
-    /// Ed25519 certification/signing keys and Curve25519 encryption subkeys.
+    /// v6 ML-DSA-65 + Ed25519 signing keys and ML-KEM-768 + X25519 encryption
+    /// subkeys.
+    MlDsa65Ed25519,
+    /// v6 ML-DSA-87 + Ed448 signing keys and ML-KEM-1024 + X448 encryption
+    /// subkeys.
+    MlDsa87Ed448,
+    /// v4 Ed25519 certification/signing keys and Curve25519 encryption subkeys
     Ed25519,
-    /// RSA primary key and subkeys. `None` uses the 3072-bit default.
+    /// v4 RSA primary key and subkeys. `None` uses the 3072-bit default.
     Rsa { bits: Option<usize> },
 }
 
 impl OpenPgpAlgorithm {
     fn as_str(self) -> &'static str {
         match self {
+            Self::MlDsa65Ed25519 => "mldsa65-ed25519",
+            Self::MlDsa87Ed448 => "mldsa87-ed448",
             Self::Ed25519 => "ed25519",
             Self::Rsa { .. } => "rsa",
         }
@@ -1303,7 +1311,7 @@ impl OpenPgpAlgorithm {
 
     fn bits(self) -> Option<usize> {
         match self {
-            Self::Ed25519 => None,
+            Self::MlDsa65Ed25519 | Self::MlDsa87Ed448 | Self::Ed25519 => None,
             Self::Rsa { bits } => bits,
         }
     }
@@ -1426,7 +1434,7 @@ mod tests {
     }
 
     #[test]
-    fn openpgp_generation_builder_uses_the_interoperable_default_profile() {
+    fn openpgp_generation_builder_uses_the_post_quantum_default_profile() {
         let (secret_type, config) =
             Generation::openpgp_private_key("Release Bot <releases@example.com>").into_config();
         assert_eq!(secret_type, "openpgp_private_key");
@@ -1437,7 +1445,7 @@ mod tests {
             options.user_id.as_deref(),
             Some("Release Bot <releases@example.com>")
         );
-        assert_eq!(options.algorithm.as_deref(), Some("ed25519"));
+        assert_eq!(options.algorithm.as_deref(), Some("mldsa65-ed25519"));
         assert_eq!(options.bits, None);
         assert_eq!(
             options.capabilities,

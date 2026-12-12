@@ -6469,6 +6469,7 @@ fn test_config_rejects_invalid_openpgp_generation_options() {
         r#"KEY = { description = "Key", type = "openpgp_private_key", generate = { user_id = "Bot", capabilities = ["sign", "sign"] } }"#,
         r#"KEY = { description = "Key", type = "openpgp_private_key", generate = { user_id = "Bot", algorithm = "dsa" } }"#,
         r#"KEY = { description = "Key", type = "openpgp_private_key", generate = { user_id = "Bot", algorithm = "ed25519", bits = 3072 } }"#,
+        r#"KEY = { description = "Key", type = "openpgp_private_key", generate = { user_id = "Bot", algorithm = "mldsa65-ed25519", bits = 3072 } }"#,
         r#"KEY = { description = "Key", type = "openpgp_private_key", generate = { user_id = "Bot", algorithm = "rsa", bits = 1024 } }"#,
         r#"KEY = { description = "Key", type = "openpgp_private_key", generate = { user_id = "Bot", algorithm = "rsa", bits = 16384 } }"#,
         r#"KEY = { description = "Key", type = "openpgp_private_key", generate = { user_id = "Bot", length = 1 } }"#,

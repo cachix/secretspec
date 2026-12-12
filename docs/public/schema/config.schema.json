@@ -94,6 +94,46 @@
       },
       "type": "object"
     },
+    "IssuancePolicy": {
+      "additionalProperties": false,
+      "description": "Operator authorization for one dynamic issuer alias (0.23+).",
+      "properties": {
+        "ambient_env": {
+          "description": "Inherited variables the issuer may read during authentication (0.23+).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "shutdown_grace_ms": {
+          "default": 5000,
+          "description": "Time in milliseconds reserved for child shutdown before forced termination (0.23+).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "startup_reserve_ms": {
+          "default": 1000,
+          "description": "Minimum time in milliseconds for startup before shutdown begins (0.23+).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "targets": {
+          "description": "Exact provider-defined acquisition targets allowed for this alias (0.23+).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "type": "object"
+    },
     "NativeAddress": {
       "additionalProperties": false,
       "description": "Provider-native coordinates for one secret. Routing follows the selected provider chain; supported coordinates depend on the provider.",
@@ -327,6 +367,13 @@
       ],
       "default": {},
       "description": "Default settings"
+    },
+    "issuance": {
+      "additionalProperties": {
+        "$ref": "#/definitions/IssuancePolicy"
+      },
+      "description": "Dynamic issuance permissions keyed by a user-global provider alias (0.23+).",
+      "type": "object"
     }
   },
   "title": "SecretSpec user configuration",

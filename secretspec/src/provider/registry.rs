@@ -119,7 +119,8 @@ pub(crate) fn spec_names_known_provider(spec: &str) -> Result<bool> {
             file::MISSING_DIRECTORY_ERROR.to_string(),
         ));
     }
-    if registration_for_scheme(scheme).is_some() {
+    if registration_for_scheme(scheme).is_some() || super::acquisition::registration(spec).is_some()
+    {
         return Ok(true);
     }
     Ok(super::external::discover(scheme)?.is_some())
@@ -130,6 +131,13 @@ pub(crate) fn spec_names_known_provider(spec: &str) -> Result<bool> {
 /// declaration the provider would silently ignore.
 pub(crate) fn credential_names_for_spec(spec: &str) -> Result<Vec<String>> {
     let (scheme, _) = split_spec(spec);
+    if let Some(issuer) = super::acquisition::registration(spec) {
+        return Ok(issuer
+            .credentials
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect());
+    }
     if let Some(registration) = registration_for_scheme(scheme) {
         return Ok(registration
             .metadata
@@ -145,7 +153,8 @@ pub(crate) fn credential_names_for_spec(spec: &str) -> Result<Vec<String>> {
 /// are negotiated at runtime rather than registered statically (0.21+).
 pub(crate) fn spec_uses_dynamic_credentials(spec: &str) -> Result<bool> {
     let (scheme, _) = split_spec(spec);
-    if registration_for_scheme(scheme).is_some() {
+    if registration_for_scheme(scheme).is_some() || super::acquisition::registration(spec).is_some()
+    {
         return Ok(false);
     }
     Ok(super::external::discover(scheme)?.is_some())

@@ -246,6 +246,14 @@ $ secretspec config global provider remove prod_vault  # 0.17+
 ```
 
 ### config provider login
+
+<VersionCompatibility version="0.23" kind="changed">
+For a [dynamic issuer](/reference/configuration/#dynamic-issuer-authorization),
+login checks the user-global grant, issuer URI, and credential destinations
+before prompting. Only a pinned, writable file source accepts a credential.
+The initial implementation has a test issuer only.
+</VersionCompatibility>
+
 <VersionCompatibility version="0.15" kind="changed">
 
 In
@@ -857,6 +865,22 @@ backends would have to destroy a whole externally managed path or record
 rather than only the referenced field.
 
 ### run
+
+<VersionCompatibility version="0.23" kind="changed">
+For dynamic issuance, `run` removes inherited variables used during issuer
+authentication before applying declared application secrets. This includes
+variables read by a provider supplying the issuer's credentials. The initial
+implementation has a test issuer only.
+
+A dynamic run requires a known expiration for each issued generation. Immediately
+before launch, `run` checks the earliest deadline against the
+[configured reserves](/reference/configuration/#dynamic-issuer-authorization).
+On Unix it sends the direct child `SIGTERM` at the start of the shutdown grace
+period and forces termination if the child is still running 100 ms before
+expiry. A zero grace period skips `SIGTERM`. Other platforms terminate the
+direct child at the start of the shutdown period. A deadline-triggered shutdown
+reports an error even if the child handles the signal and exits successfully.
+</VersionCompatibility>
 
 <VersionCompatibility version="0.21" kind="changed">
 On Unix, inline secrets are passed as exact environment bytes, including

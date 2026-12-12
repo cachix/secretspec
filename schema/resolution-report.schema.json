@@ -88,6 +88,10 @@
           "description": "Whether the value came from the manifest's committed default.",
           "type": "boolean"
         },
+        "issuable": {
+          "description": "Structurally validated dynamic projection. No credentials were issued during inspection.",
+          "type": "boolean"
+        },
         "generated": {
           "description": "Whether the value was freshly minted by the secret's generate config.",
           "type": "boolean"

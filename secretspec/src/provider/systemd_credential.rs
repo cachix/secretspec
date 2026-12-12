@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-const CREDENTIALS_DIRECTORY_ENV: &str = "CREDENTIALS_DIRECTORY";
+pub(super) const CREDENTIALS_DIRECTORY_ENV: &str = "CREDENTIALS_DIRECTORY";
 
 /// Configuration for the read-only systemd service-credential provider.
 ///
@@ -73,13 +73,10 @@ crate::register_provider! {
 
 impl SystemdCredentialProvider {
     pub fn new(_config: SystemdCredentialConfig) -> Self {
-        Self {
-            credentials_directory: std::env::var_os(CREDENTIALS_DIRECTORY_ENV).map(PathBuf::from),
-        }
+        Self::with_directory(std::env::var_os(CREDENTIALS_DIRECTORY_ENV).map(PathBuf::from))
     }
 
-    #[cfg(test)]
-    fn with_directory(credentials_directory: Option<PathBuf>) -> Self {
+    pub(super) fn with_directory(credentials_directory: Option<PathBuf>) -> Self {
         Self {
             credentials_directory,
         }

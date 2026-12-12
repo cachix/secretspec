@@ -65,6 +65,7 @@ impl TryFrom<&str> for Box<dyn super::AsyncProvider> {
 
     fn try_from(spec: &str) -> Result<Self> {
         let url = provider_url_from_spec(spec)?;
+        require_storage_scheme(url.scheme())?;
         reject_uri_credential(&url)?;
         if let Some(registration) = super::macros::ASYNC_PROVIDER_REGISTRY
             .iter()
@@ -116,6 +117,7 @@ pub(crate) fn external_provider_from_spec(
     let url = provider_url_from_spec(s)?;
     reject_uri_credential(&url)?;
     let scheme = url.scheme();
+    require_storage_scheme(scheme)?;
     if registration_for_scheme(scheme).is_some() {
         return Err(SecretSpecError::ProviderOperationFailed(format!(
             "provider '{scheme}' does not use runtime credential negotiation"
@@ -284,6 +286,15 @@ pub(crate) fn reject_uri_credential(url: &ProviderUrl) -> Result<()> {
     )))
 }
 
+fn require_storage_scheme(scheme: &str) -> Result<()> {
+    if super::acquisition::registration(scheme).is_some() {
+        return Err(SecretSpecError::ProviderOperationFailed(format!(
+            "dynamic issuer '{scheme}' does not support storage operations"
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn provider_from_url(
     url: &ProviderUrl,
     credentials: ProviderCredentials,
@@ -298,6 +309,7 @@ pub(crate) fn provider_from_url_with_discovery(
 ) -> Result<Box<dyn Provider>> {
     reject_uri_credential(url)?;
     let scheme = url.scheme();
+    require_storage_scheme(scheme)?;
 
     if let Some(registration) = registration_for_scheme(scheme) {
         let pwp = (registration.factory)(url, credentials)?;

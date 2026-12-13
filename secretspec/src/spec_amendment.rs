@@ -17,6 +17,8 @@ impl Spec {
     /// new scope contains only an explicit, nonempty `secrets` list. Its name
     /// starts with an ASCII letter and contains at most 64 ASCII letters,
     /// digits, underscores, or hyphens.
+    /// Scopes are global. The selected profile determines where the check
+    /// requires the scope members to be declared.
     ///
     /// Returns the changed secret names in sorted order. Formatting and comments
     /// can differ, so callers can retain the exact reviewed text. Both documents

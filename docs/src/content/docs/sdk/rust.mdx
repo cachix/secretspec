@@ -130,6 +130,7 @@ updates only the descriptions of its members. Each member must be declared
 directly in the selected profile with `required = false`. The check returns
 the sorted names of the changed declarations without reading files or contacting
 providers. Callers can keep the reviewed TOML exactly as supplied.
+Scopes are global. The profile argument selects which declarations are checked.
 
 ## Listing providers {/* #listing-providers-022 */}
 

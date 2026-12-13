@@ -81,14 +81,13 @@ smallvec.workspace = true
 uuid.workspace = true
 data-encoding.workspace = true
 bip39.workspace = true
-bech32.workspace = true
 ed25519-dalek.workspace = true
 p256.workspace = true
-x25519-dalek.workspace = true
 sha2.workspace = true
 ssh-key.workspace = true
 detect-coding-agent.workspace = true
 age = { workspace = true, optional = true }
+age-core = { workspace = true, optional = true }
 kube = { workspace = true, optional = true }
 k8s-openapi = { workspace = true, optional = true }
 json-patch = { workspace = true, optional = true }
@@ -143,7 +142,7 @@ akv = ["dep:azure_core", "dep:azure_identity", "dep:azure_security_keyvault_secr
 # App Configuration connection strings use Azure Core's existing HMAC-SHA256
 # implementation, avoiding a second cryptography dependency.
 aac = ["akv", "dep:reqwest", "dep:http", "azure_core/hmac_rust"]
-age = ["dep:age"]
+age = ["dep:age", "dep:age-core"]
 ejson = ["dep:wait-timeout"]
 sops = []
 kubernetes = ["dep:kube", "dep:k8s-openapi", "dep:base64", "dep:json-patch"]

@@ -36,6 +36,7 @@
 use crate::compiled_spec::CompiledSpec;
 use crate::composition::Template;
 use crate::file_lease::SecretFile;
+use crate::warning::warn;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
@@ -2529,9 +2530,9 @@ impl TryFrom<SecretSerde> for Secret {
             } else {
                 " Check the spelling."
             };
-            eprintln!(
-                "warning: ignoring unknown secret field `{field}`.{hint} This field may be supported in a newer version of SecretSpec."
-            );
+            warn(format_args!(
+                "ignoring unknown secret field `{field}`.{hint} This field may be supported in a newer version of SecretSpec."
+            ));
         }
         if value.reference.is_some() && value.refs.is_some() {
             return Err("`ref` and `refs` cannot both be set; use `refs` for provider-scoped addresses or keep the legacy route-wide `ref`".into());
@@ -3742,11 +3743,11 @@ impl GlobalConfig {
             Ok(true) => {}
             Ok(false) => return Ok(new_path.to_path_buf()),
             Err(err) => {
-                eprintln!(
-                    "Warning: failed to check legacy config path {}: {}. Continuing to use legacy path.",
+                warn(format_args!(
+                    "failed to check legacy config path {}: {}. Continuing to use legacy path.",
                     old_path.display(),
                     err
-                );
+                ));
                 return Ok(old_path);
             }
         }
@@ -3754,37 +3755,37 @@ impl GlobalConfig {
         // Create parent directories for the new path
         if let Some(parent) = new_path.parent() {
             if let Err(err) = std::fs::create_dir_all(parent) {
-                eprintln!(
-                    "Warning: failed to create config directory {} while migrating from {}: {}. Continuing to use legacy config path.",
+                warn(format_args!(
+                    "failed to create config directory {} while migrating from {}: {}. Continuing to use legacy config path.",
                     parent.display(),
                     old_path.display(),
                     err
-                );
+                ));
                 return Ok(old_path);
             }
         }
 
         // Copy old config to new location
         if let Err(err) = std::fs::copy(&old_path, new_path) {
-            eprintln!(
-                "Warning: failed to migrate config from {} to {}: {}. Continuing to use legacy config path.",
+            warn(format_args!(
+                "failed to migrate config from {} to {}: {}. Continuing to use legacy config path.",
                 old_path.display(),
                 new_path.display(),
                 err
-            );
+            ));
             return Ok(old_path);
         }
 
         // Rename old file to indicate it has been migrated
         let old_backup = old_path.with_extension("toml.old");
         if let Err(err) = std::fs::rename(&old_path, &old_backup) {
-            eprintln!(
-                "Warning: migrated config to {}, but failed to back up {} to {}: {}",
+            warn(format_args!(
+                "migrated config to {}, but failed to back up {} to {}: {}",
                 new_path.display(),
                 old_path.display(),
                 old_backup.display(),
                 err
-            );
+            ));
         }
 
         eprintln!(

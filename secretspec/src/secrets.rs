@@ -20,6 +20,7 @@ use crate::resolve::{
 };
 use crate::spec::Spec;
 use crate::validation::{ConstraintKind, ConstraintViolation, ValidatedSecrets, ValidationErrors};
+use crate::warning::warn;
 use crate::{CallerContext, SecretBytes};
 use colored::Colorize;
 use data_encoding::{
@@ -236,13 +237,12 @@ pub(crate) const HIDDEN_SECRET_LABEL: &str = "a hidden derived-secret input";
 ///
 /// [`redact_uri_strict`]: crate::audit::redact_uri_strict
 fn warn_provider_failure(display_uri: &str, secret_name: &str, err: &SecretSpecError) {
-    eprintln!(
-        "{} provider {} failed for {}: {}; trying next provider in chain",
-        "warning:".yellow(),
+    warn(format_args!(
+        "provider {} failed for {}: {}; trying next provider in chain",
         display_uri.bold(),
         secret_name.bold(),
         err
-    );
+    ));
 }
 
 /// The error for a declared provider credential that could not be found in its
@@ -277,12 +277,11 @@ fn sorted_credential_entries(
 /// Warn that a cache operation failed. A cache only accelerates a route, so its
 /// failures are reported and never turn a successful operation into an error.
 fn cache_warning(secret_name: &str, message: impl std::fmt::Display) {
-    eprintln!(
-        "{} cache failed for {}: {}",
-        "warning:".yellow(),
+    warn(format_args!(
+        "cache failed for {}: {}",
         secret_name.bold(),
         message
-    );
+    ));
 }
 
 /// As [`cache_warning`], for a failure on the read path, where the authoritative
@@ -1384,12 +1383,11 @@ impl ProviderCache {
 ///
 /// [`redact_uri_strict`]: crate::audit::redact_uri_strict
 fn warn_primary_provider_failure(display_uri: Option<&str>, err: &SecretSpecError) {
-    eprintln!(
-        "{} primary provider {} failed: {}; will try fallback chain for affected secrets",
-        "warning:".yellow(),
+    warn(format_args!(
+        "primary provider {} failed: {}; will try fallback chain for affected secrets",
         display_uri.unwrap_or("<default>").bold(),
         err
-    );
+    ));
 }
 
 /// Whether a resolution pass may produce side effects and persist secrets.
@@ -6758,15 +6756,14 @@ impl Secrets {
             let count = divergence.affected_secrets.len();
             let noun = if count == 1 { "secret" } else { "secrets" };
             let example = &divergence.affected_secrets[0];
-            eprintln!(
-                "{} import source {} uses convention naming, but provider alias {} addresses {} {} differently in the same storage container (for example, {}). Use that alias as the source if its alias-specific coordinates are intended; keep the literal source to use convention-named entries.",
-                "warning:".yellow(),
+            warn(format_args!(
+                "import source {} uses convention naming, but provider alias {} addresses {} {} differently in the same storage container (for example, {}). Use that alias as the source if its alias-specific coordinates are intended; keep the literal source to use convention-named entries.",
                 source_uri.bold(),
                 format!("'{}'", divergence.alias).bold(),
                 count,
                 noun,
                 example.bold(),
-            );
+            ));
         }
     }
 

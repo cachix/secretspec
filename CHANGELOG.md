@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Rust SDK can validate that a reviewed declaration amendment only updates
+  descriptions of explicitly optional secrets and adds a scope for those secrets.
+
 ### Fixed
 
 - The Haskell SDK locates `libsecretspec` through `pkg-config` by default.

@@ -67,6 +67,7 @@ mod secrets;
 #[cfg(feature = "cli")]
 mod serve;
 mod spec;
+mod spec_amendment;
 mod spec_edit;
 pub(crate) mod typed;
 mod validation;

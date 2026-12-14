@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rust SDK users can compare standalone TOML documents with `SpecDiff` to
+  review scope and declaration changes without exposing secret values.
+
 - Rust SDK users can list scopes and their members and inspect a profile's
   local secret descriptions and explicit `required` settings without resolving values.
 

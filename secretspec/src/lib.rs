@@ -119,6 +119,8 @@ pub use config::{
     CredentialBinding, CredentialSource, ExtractFormat, NativeAddress, NativeAddressTemplate,
     ProviderAlias, ProviderCache, RequireReason, SecretEncoding, SecretExtract,
 };
+pub mod diff;
+pub use diff::SpecDiff;
 pub use error::{Result, SecretSpecError};
 pub use native::{
     INLINE_SPEC_SCHEMA_VERSION, MIN_INLINE_SPEC_SCHEMA_VERSION, NATIVE_CALL_REQUEST_VERSION,

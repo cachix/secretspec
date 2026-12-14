@@ -155,6 +155,41 @@ Its `description()` returns `None` if the entry inherits its description.
 presence group. A profile default of `required = false` leaves that result
 as `None`.
 
+### Compare two SecretSpec documents
+
+<VersionCompatibility version="0.23" />
+
+`SpecDiff::from_toml(before, after)` validates two standalone TOML documents
+and compares their declarations before profile inheritance. It ignores
+comments, formatting and table key order. Array order matters, including
+the order of providers and scope members. A nonempty `project.extends` is
+an error because the strings have no base directory.
+
+For example, a review tool can accept only edits to existing descriptions
+in the default profile. This check also rejects an empty diff.
+
+```rust
+use secretspec::{SpecDiff, diff::Change};
+
+let diff = SpecDiff::from_toml(before, after)?;
+let descriptions_only = !diff.is_empty() && diff.iter().all(|change| {
+    matches!(change, Change::DescriptionChanged { profile, .. } if profile == "default")
+});
+```
+
+The diff lists changes in key path order. Scope changes include the scope
+name and membership. Adding or removing a secret in an existing profile
+reports its profile and name. Other edits, including changes to unknown
+fields, use `Added`, `Removed` or `Modified` with a path of individual keys.
+For example, a change to `profiles.default.TOKEN.providers` reports the path
+`["profiles", "default", "TOKEN", "providers"]`. Adding a whole profile
+reports one `Added` change for its table.
+
+The diff omits descriptions, default values and provider URLs. Use
+`Spec::declared_secret` on the original or proposed spec to inspect a
+description or its explicit `required` setting. When enforcing a policy,
+reject any change you don't explicitly allow, including future variants.
+
 ## Listing providers {/* #listing-providers-022 */}
 
 <VersionCompatibility version="0.22" />

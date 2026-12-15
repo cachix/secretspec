@@ -27,16 +27,19 @@ export default defineConfig({
 
 ## Coding agents
 
-- [Official SecretSpec skill](https://secretspec.dev/skill.md) covers project setup, migration, troubleshooting, and running commands.
+- [Official SecretSpec skill](https://secretspec.dev/skill.md) covers manifests, SDK integration, migration, and troubleshooting.
 - Check \`secretspec --version\` against the version notices in these docs. The site tracks the main branch.
 - Use \`secretspec config show\` (0.22+) to inspect configuration without fetching secrets.
 - Include a task-specific \`--reason\` when accessing secrets. Detected agents need one by default. Keep values out of the reason, commands, and logs.
 
-## Check and run
+## Deliver secrets to an application
 
-Use the project's profile and, where available, a scope (0.17+) to limit access.
-Both \`check --explain\` and \`check --json\` report resolution without displaying values or prompting.
-Use \`run\` to deliver secrets directly to a trusted command.
+When you control the code, use a [SecretSpec SDK](https://secretspec.dev/sdk/overview/index.md) to pass each secret directly to its consumer.
+For clients that expect files, declare \`as_path = true\` and release the files after use.
+Use a scope (0.17+) to limit which declared secrets each consumer receives.
+
+For existing programs that expect environment variables, check resolution without printing values, then launch the trusted program with \`run\`.
+In 0.22+, \`run\` masks exact values in child stdout and stderr. Transformed values can still leak.
 
 \`\`\`sh
 secretspec check --explain --reason "Check test prerequisites"

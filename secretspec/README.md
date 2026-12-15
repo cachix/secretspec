@@ -144,7 +144,7 @@ See the [Quick Start Guide](https://secretspec.dev/quick-start) for detailed ins
 
 ## Coding agents
 
-Install the [official SecretSpec skill](https://secretspec.dev/skill.md) to help your agent edit `secretspec.toml`, diagnose missing secrets, and run commands without printing secret values.
+Install the [official SecretSpec skill](https://secretspec.dev/skill.md) to help your agent declare secrets, integrate a [SecretSpec SDK](https://secretspec.dev/sdk/overview/), and diagnose missing secrets without printing their values.
 
 ```sh
 npx skills add cachix/secretspec --skill secretspec

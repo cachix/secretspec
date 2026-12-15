@@ -253,9 +253,10 @@ your project directory.
 npx skills add cachix/secretspec --skill secretspec
 ```
 
-Try asking your agent to check which secrets your test suite needs and report
-any missing names without printing values. The skill explains how to supply an
-[audit reason](/concepts/audit/) and use `secretspec check --explain`.
+For example, ask your agent to replace a `DATABASE_URL` environment lookup
+with a [SecretSpec SDK](/sdk/overview/) call and pass the result directly to
+your database client. The skill also covers [audit reasons](/concepts/audit/)
+and checking for missing secrets without printing values.
 
 For agents that read Markdown directly, [llms.txt](/llms.txt) links to each page
 and [llms-full.txt](/llms-full.txt) contains the full documentation.

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightLlmActions from "starlight-llm-actions";
@@ -8,11 +7,6 @@ import { siteKitStarlight } from "@cachix/site-kit/starlight";
 import { siteBlogOptions } from "@cachix/site-kit/starlight/blog";
 import { siteLlmActionsOptions } from "@cachix/site-kit/starlight/llms";
 import { preserveHeadingIdPlugin } from "./src/lib/preserve-heading-id.mjs";
-
-const rustSdkBasicExample = readFileSync(
-  new URL("../secretspec-derive/examples/basic.rs", import.meta.url),
-  "utf8",
-).trim();
 
 export default defineConfig({
   site: "https://secretspec.dev/",
@@ -29,22 +23,30 @@ export default defineConfig({
       plugins: [
         siteKitStarlight(),
         starlightBlog(siteBlogOptions()),
-        starlightLlmActions(siteLlmActionsOptions(`SecretSpec is a declarative secrets manager for development workflows. It separates secret **declaration** from secret **storage**: commit a \`secretspec.toml\` that declares what secrets your application needs, while the actual values live in a secure provider (system keyring, 1Password, Vault, etc.).
+        starlightLlmActions(siteLlmActionsOptions(`SecretSpec separates secret declarations from storage. Commit \`secretspec.toml\` with the names and requirements your application needs. Keep values in a provider.
 
-SecretSpec answers three questions for every project:
+## Coding agents
 
-- **WHAT** secrets does the application need?
-- **HOW** do requirements change per environment (via profiles)?
-- **WHERE** are the actual values stored (via providers)?
+- [Official SecretSpec skill](https://secretspec.dev/skill.md) covers manifests, SDK integration, migration, and troubleshooting.
+- Check \`secretspec --version\` against the version notices in these docs. The site tracks the main branch.
+- Use \`secretspec config show\` (0.22+) to inspect configuration without fetching secrets.
+- Include a task-specific \`--reason\` when accessing secrets. Detected agents need one by default. Keep values out of the reason, commands, and logs.
 
-## Quick Start
+## Deliver secrets to an application
 
-1. Initialize: \`secretspec init --from .env\` or create \`secretspec.toml\` manually
-2. Set secrets: \`secretspec set DATABASE_URL\`
-3. Check status: \`secretspec check\`
-4. Run commands with secrets: \`secretspec run -- npm start\`
+When you control the code, use a [SecretSpec SDK](https://secretspec.dev/sdk/overview/index.md) to pass each secret directly to its consumer.
+For clients that expect files, declare \`as_path = true\` and release the files after use.
+Use a scope (0.17+) to limit which declared secrets each consumer receives.
 
-## Configuration Example
+For existing programs that expect environment variables, check resolution without printing values, then launch the trusted program with \`run\`.
+In 0.22+, \`run\` masks exact values in child stdout and stderr. Transformed values can still leak.
+
+\`\`\`sh
+secretspec check --explain --reason "Check test prerequisites"
+secretspec run --reason "Run integration tests" -- npm test
+\`\`\`
+
+## Declare secrets
 
 \`\`\`toml
 [project]
@@ -52,14 +54,12 @@ name = "my-app"
 revision = "1.0"
 
 [profiles.default]
-DATABASE_URL = { description = "PostgreSQL connection string", required = true }
-REDIS_URL    = { description = "Redis cache" }
-TLS_CERT     = { description = "TLS cert", as_path = true }
-DB_PASSWORD  = { description = "DB password", type = "password", generate = true }
-
-[profiles.development]
-DATABASE_URL = { default = "postgresql://localhost/dev" }
+DATABASE_URL = { description = "PostgreSQL connection string" }
+REDIS_URL = { description = "Redis cache", required = false }
 \`\`\`
+
+For a new project, \`secretspec init --from dotenv://.env\` discovers declarations.
+[Importing values](https://secretspec.dev/migration/index.md) is a separate write to the destination provider.
 
 ## Composed Secrets (0.16+)
 
@@ -67,20 +67,6 @@ DATABASE_URL = { default = "postgresql://localhost/dev" }
 order-independent \`\${UPPERCASE_NAME}\` references. Names must match
 \`[A-Z][A-Z0-9_]*\`; it does not perform dotenv, shell, ambient-environment, or
 recursive expansion.
-
-## Type-safe Rust SDK
-
-\`\`\`rust
-${rustSdkBasicExample}
-\`\`\`
-
-## Migration
-
-Move every secret between providers without changing application code:
-
-\`\`\`bash
-$ secretspec import dotenv://.env.production
-\`\`\`
 
 ## Providers
 

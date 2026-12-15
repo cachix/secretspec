@@ -7,9 +7,11 @@ Pi can [load an API key from a command](https://pi.dev/docs/latest/providers#loa
 Store the command in `auth.json` and let `secretspec get` retrieve the key
 when Pi first needs it.
 
+:::note[Native credential storage]
 Pi still manages OAuth credentials from `/login`.
 [Pi issue #13016](https://github.com/earendil-works/pi/issues/13016)
 proposes native SecretSpec storage for API keys and OAuth credentials.
+:::
 
 ## Store the API key
 

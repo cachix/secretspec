@@ -7,9 +7,11 @@ Run `codex --profile secretspec` to use an OpenAI API key from SecretSpec.
 Running `codex` without the profile keeps your usual sign-in and model provider.
 Requests made with the API key are billed to the API account.
 
+:::note[Native credential storage]
 Codex still manages credentials from `codex login` and `codex mcp login`.
 [OpenAI Codex issue #66996](https://github.com/openai/codex/issues/66996)
 proposes native SecretSpec storage for both, including OAuth refresh and logout.
+:::
 
 ## Store the API key
 

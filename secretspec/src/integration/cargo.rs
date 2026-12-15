@@ -26,14 +26,21 @@ pub(crate) fn index_url(index: &str) -> Result<String> {
         || url.fragment().is_some()
         || raw.contains(['\\', '@'])
         || raw.contains(char::is_whitespace)
+        || raw.contains(char::is_control)
     {
         return Err(invalid());
     }
-    let canonical = format!("{prefix}{}", url.as_str().trim_end_matches('/'));
-    if canonical == "sparse+https://index.crates.io" {
+    // Never collapse empty path segments. For sparse registries only, the
+    // final slash is the required separator before config.json.
+    let index = url.as_str();
+    if prefix.is_empty() {
+        return Ok(index.to_owned());
+    }
+    let base = index.strip_suffix('/').unwrap_or(index);
+    if base == "https://index.crates.io" {
         Ok(CRATES_IO.to_owned())
     } else {
-        Ok(canonical)
+        Ok(format!("{prefix}{base}"))
     }
 }
 

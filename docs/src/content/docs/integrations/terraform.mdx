@@ -39,6 +39,8 @@ credentials_helper "secretspec" {
 ```
 
 Automatic setup expects HCL and refuses to replace another helper or plugin.
+If an upgrade changes the plugin path, run configure again. SecretSpec checks
+the existing link against the generated comment before replacing it.
 If you manage the file yourself, install the plugin in the plugin directory
 and add the block manually.
 

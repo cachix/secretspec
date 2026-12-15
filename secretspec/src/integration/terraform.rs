@@ -8,15 +8,21 @@ use std::process::ExitCode;
 
 pub(crate) fn hostname(host: &str) -> Result<String> {
     let invalid = || miette!("Expected a Terraform hostname with optional port");
-    if host.contains(['/', '@', '?', '#', '\\', '%'])
-        || host.contains(char::is_whitespace)
-        || host.contains(char::is_control)
-        || host.ends_with(':')
-    {
-        return Err(invalid());
+    // Terraform compares IDNA names, not browser-style URLs. In particular,
+    // a numeric label like 127.1 must not select the token for 127.0.0.1.
+    let (name, port) = match host.split_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => {
+            (name, port.parse::<u16>().map_err(|_| invalid())?)
+        }
+        Some(_) => return Err(invalid()),
+        None => (host, 443),
+    };
+    let name = idna::domain_to_ascii_strict(name).map_err(|_| invalid())?;
+    match port {
+        0 => Err(invalid()),
+        443 => Ok(name),
+        _ => Ok(format!("{name}:{port}")),
     }
-    let url = url::Url::parse(&format!("https://{host}")).map_err(|_| invalid())?;
-    Ok(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
 }
 
 // Reject extensions rather than silently losing parts of a credential on store.

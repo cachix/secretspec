@@ -139,8 +139,18 @@ pub(super) fn aws(profile: &str, enable: bool, yes: bool) -> Result<()> {
     Ok(())
 }
 
-// Edit just the selected section. Re-serializing the AWS config as generic INI
-// would destroy comments and nested settings (e.g. s3).
+// Only refresh a registration after an upgrade when its original command
+// is still intact. A user edit invalidates this marker.
+fn registration_marker(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "# Managed by SecretSpec {:x}",
+        Sha256::digest(value.as_bytes())
+    )
+}
+
+// Preserve comments and nested settings (e.g. s3). Append at the end of the
+// section so indented options cannot become continuations of our command.
 fn aws_config(source: &str, profile: &str, command: &str, enable: bool) -> Result<String> {
     let newline = if source.contains("\r\n") {
         "\r\n"
@@ -156,6 +166,7 @@ fn aws_config(source: &str, profile: &str, command: &str, enable: bool) -> Resul
     let mut insertion = None;
     let mut offset = 0;
     let mut existing = None;
+    let mut previous = (0, "");
     for line in source.split_inclusive('\n') {
         let text = line.trim();
         if text.starts_with('[') {
@@ -169,44 +180,55 @@ fn aws_config(source: &str, profile: &str, command: &str, enable: bool) -> Resul
                     .strip_prefix("profile")
                     .filter(|s| s.starts_with(char::is_whitespace))
                     .is_some_and(|s| s.trim().trim_matches(['"', '\'']) == profile);
-            if in_section && insertion.replace(offset + line.len()).is_some() {
+            if in_section && insertion.is_some() {
                 return Err(miette!("Duplicate AWS profile sections"));
             }
         } else if in_section
             && let Some((key, _)) = text.split_once(['=', ':'])
             && key.trim().eq_ignore_ascii_case("credential_process")
         {
-            if existing.is_some() || text != command {
+            let managed = previous.1 == registration_marker(text);
+            if existing.is_some() || (!managed && text != command) {
                 return Err(miette!(
                     "AWS profile has a different credential_process. Leaving it unchanged."
                 ));
             }
-            existing = Some(offset..offset + line.len());
+            let start = if managed { previous.0 } else { offset };
+            existing = Some(start..offset + line.len());
         }
+        previous = (offset, text);
         offset += line.len();
+        if in_section {
+            insertion = Some(offset);
+        }
     }
     let mut result = source.to_owned();
-    if enable && existing.is_none() {
-        let at = insertion.unwrap_or(source.len());
+    if let Some(range) = existing {
+        result.replace_range(range.clone(), "");
+        if let Some(at) = &mut insertion {
+            *at -= range.len();
+        }
+    }
+    if enable {
+        let at = insertion.unwrap_or(result.len());
         let mut lines = String::new();
-        if at > 0 && !source[..at].ends_with('\n') {
+        if at > 0 && !result[..at].ends_with('\n') {
             lines.push_str(newline);
         }
         if insertion.is_none() {
             lines.push_str(&section);
             lines.push_str(newline);
         }
+        lines.push_str(&registration_marker(command));
+        lines.push_str(newline);
         lines.push_str(command);
         lines.push_str(newline);
         result.insert_str(at, &lines);
-    } else if !enable && let Some(range) = existing {
-        result.replace_range(range, "");
     }
     Ok(result)
 }
 
-const TERRAFORM_BLOCK: &str =
-    "# Managed by SecretSpec\ncredentials_helper \"secretspec\" {\n  args = []\n}\n";
+const TERRAFORM_BLOCK: &str = "credentials_helper \"secretspec\" {\n  args = []\n}\n";
 
 pub(super) fn terraform(enable: bool, yes: bool) -> Result<()> {
     #[cfg(windows)]
@@ -229,17 +251,27 @@ pub(super) fn terraform(enable: bool, yes: bool) -> Result<()> {
             "Automatic configuration requires a Terraform HCL file"
         ));
     }
-    let block = if edit.contents.contains("\r\n") {
-        TERRAFORM_BLOCK.replace('\n', "\r\n")
+    let newline = if edit.contents.contains("\r\n") {
+        "\r\n"
     } else {
-        TERRAFORM_BLOCK.to_owned()
+        "\n"
     };
-    let managed =
-        edit.contents.starts_with(&block) || edit.contents.contains(&format!("\n{block}"));
-    if !managed && !enable {
+    let block = TERRAFORM_BLOCK.replace('\n', newline);
+    // Keep an ownership marker for the exact target. The CLI and plugin
+    // may move together during an upgrade (e.g. to another Nix store path).
+    let managed = edit.contents.match_indices(&block).find_map(|(at, _)| {
+        let prefix = edit.contents[..at].strip_suffix(newline)?;
+        let marker = prefix.rsplit('\n').next()?;
+        marker.strip_prefix("# Managed by SecretSpec ")?;
+        Some((
+            prefix.len() - marker.len()..at + block.len(),
+            marker.to_owned(),
+        ))
+    });
+    if managed.is_none() && !enable {
         return Ok(());
     }
-    if !managed && edit.contents.contains("credentials_helper") {
+    if edit.contents.matches("credentials_helper").count() > usize::from(managed.is_some()) {
         return Err(miette!(
             "Terraform already mentions credentials_helper. Leaving it unchanged."
         ));
@@ -250,25 +282,35 @@ pub(super) fn terraform(enable: bool, yes: bool) -> Result<()> {
     );
     let helper = env::current_exe().into_diagnostic()?.with_file_name(&name);
     let link = plugins.join(name);
-    let linked = match fs::symlink_metadata(&link) {
-        Ok(meta)
+    let marker = |target: &Path| -> Result<String> {
+        Ok(registration_marker(target.to_str().ok_or_else(|| {
+            miette!("Non-UTF-8 Terraform plugin path")
+        })?))
+    };
+    let previous = match fs::read_link(&link) {
+        Ok(target)
             if managed
-                && meta.is_symlink()
-                && fs::read_link(&link).into_diagnostic()? == helper =>
+                .as_ref()
+                .is_some_and(|(_, saved)| marker(&target).as_ref().ok() == Some(saved)) =>
         {
-            true
+            Some(target)
         }
-        Ok(_) => {
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        _ => {
             return Err(miette!(
                 "Another plugin already exists at {}",
                 link.display()
             ));
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => false,
-        Err(e) => return Err(e).into_diagnostic(),
     };
-    if enable && managed && linked {
+    if enable && previous.as_ref() == Some(&helper) {
         return Ok(());
+    }
+    let desired = enable.then_some(helper);
+    if let Some(target) = &desired
+        && !target.is_file()
+    {
+        return Err(miette!("Install {} alongside secretspec", target.display()));
     }
     if !edit.confirm(
         yes,
@@ -280,47 +322,50 @@ pub(super) fn terraform(enable: bool, yes: bool) -> Result<()> {
     )? {
         return Ok(());
     }
-    let create_link = || -> Result<()> {
+    if let Some((range, _)) = managed {
+        edit.contents.replace_range(range, "");
+    }
+    if let Some(target) = &desired {
+        if !edit.contents.is_empty() && !edit.contents.ends_with('\n') {
+            edit.contents.push_str(newline);
+        }
+        edit.contents.push_str(&marker(target)?);
+        edit.contents.push_str(newline);
+        edit.contents.push_str(&block);
+        fs::create_dir_all(&plugins).into_diagnostic()?;
+    }
+    let create_link = |target: &Path| -> Result<()> {
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&helper, &link).into_diagnostic()?;
+        std::os::unix::fs::symlink(target, &link).into_diagnostic()?;
         #[cfg(windows)]
-        std::os::windows::fs::symlink_file(&helper, &link).into_diagnostic()?;
+        std::os::windows::fs::symlink_file(target, &link).into_diagnostic()?;
         Ok(())
     };
-    let remove_link = || -> Result<()> {
-        if fs::read_link(&link).into_diagnostic()? != helper {
+    let remove_link = |target: &Path| -> Result<()> {
+        if fs::read_link(&link).into_diagnostic()? != target {
             return Err(miette!(
                 "Terraform plugin link changed during configuration"
             ));
         }
         fs::remove_file(&link).into_diagnostic()
     };
-    if enable {
-        if !linked {
-            if !helper.is_file() {
-                return Err(miette!("Install {} alongside secretspec", helper.display()));
-            }
-            fs::create_dir_all(&plugins).into_diagnostic()?;
-            create_link()?;
-        }
-        if !managed {
-            if !edit.contents.is_empty() && !edit.contents.ends_with('\n') {
-                edit.contents.push('\n');
-            }
-            edit.contents.push_str(&block);
-        }
-    } else {
-        if linked {
-            remove_link()?;
-        }
-        edit.contents = edit.contents.replacen(&block, "", 1);
+    if let Some(target) = &previous {
+        remove_link(target)?;
     }
-    // Keep the managed block and plugin registration in sync even if the
-    // file changed while the user was answering the prompt.
+    if let Some(target) = &desired
+        && let Err(error) = create_link(target)
+    {
+        if let Some(old) = &previous {
+            create_link(old).wrap_err("Failed to restore Terraform plugin link")?;
+        }
+        return Err(error);
+    }
     if let Err(error) = edit.save() {
-        if enable != linked {
-            let rollback = if linked { create_link() } else { remove_link() };
-            rollback.wrap_err("Failed to roll back Terraform plugin link")?;
+        if let Some(target) = &desired {
+            remove_link(target).wrap_err("Failed to roll back Terraform plugin link")?;
+        }
+        if let Some(old) = &previous {
+            create_link(old).wrap_err("Failed to restore Terraform plugin link")?;
         }
         return Err(error);
     }

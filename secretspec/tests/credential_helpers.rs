@@ -347,3 +347,122 @@ fn cargo_rejects_unsupported_versions_and_actions_without_mutating_the_store() {
     }
     assert_eq!(out[2], json!({"Err":{"kind":"not-found"}}));
 }
+
+#[test]
+fn cargo_keeps_distinct_index_paths_separate() {
+    let f = Fixture::new();
+    let get = |url: &str| json!({"v":1,"kind":"get","registry":{"index-url":url}});
+    for (first, second) in [
+        (
+            "sparse+https://registry.example.org/index/",
+            "sparse+https://registry.example.org/index//",
+        ),
+        (
+            "sparse+https://index.crates.io/",
+            "sparse+https://index.crates.io//",
+        ),
+        (
+            "https://registry.example.org/git",
+            "https://registry.example.org/git/",
+        ),
+    ] {
+        f.success(CLI, &["cargo", "login", "--index-url", first], "dummy");
+        let responses = f.cargo(vec![get(first), get(second)]);
+        assert_eq!(responses[0]["Ok"]["token"], "dummy");
+        assert_eq!(responses[1]["Err"]["kind"], "not-found");
+    }
+}
+
+#[test]
+fn terraform_compares_idna_names_without_expanding_numeric_labels() {
+    let f = Fixture::new();
+    f.success(CLI, &["terraform", "login", "127.0.0.1"], "dummy");
+    for host in ["127.1", "0x7f000001", "0177.0.0.1", "2130706433"] {
+        assert_eq!(f.success(TF, &["get", host], ""), "{}");
+    }
+    f.success(CLI, &["terraform", "login", "bücher.example:8443"], "dummy");
+    assert_eq!(
+        f.success(TF, &["get", "xn--bcher-kva.example:8443"], ""),
+        r#"{"token":"dummy"}"#
+    );
+    for host in [
+        "",
+        "invalid..example",
+        "example.org:0",
+        "example.org:65536",
+        "user@example.org",
+        "example.org/path",
+    ] {
+        f.failure(TF, &["get", host], "");
+    }
+}
+
+#[test]
+fn aws_preserves_indented_options_and_refuses_a_changed_command() {
+    let f = Fixture::new();
+    let path = f.0.path().join("aws-config");
+    let original =
+        "[profile work]\n  region = eu-west-2\n  output = json\n[default]\nregion = us-east-1\n";
+    fs::write(&path, original).unwrap();
+    let configure = ["aws", "configure", "--profile", "work", "--yes"];
+    let unconfigure = ["aws", "unconfigure", "--profile", "work", "--yes"];
+    f.success(CLI, &configure, "");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("[profile work]\n  region = eu-west-2\n  output = json\n"));
+    assert!(text.contains("aws credentials --profile work\n[default]"));
+    f.success(CLI, &unconfigure, "");
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    let modified = text.replace("aws credentials --profile work", "custom-process");
+    fs::write(&path, &modified).unwrap();
+    f.failure(CLI, &configure, "");
+    f.failure(CLI, &unconfigure, "");
+    assert_eq!(fs::read_to_string(&path).unwrap(), modified);
+}
+
+#[cfg(unix)]
+#[test]
+fn refresh_managed_paths_after_upgrade_without_overwriting_a_changed_link() {
+    let f = Fixture::new();
+    let home = f.0.path();
+    // Simulate an older installation without copying the debug binaries.
+    let marker = |value: &str| {
+        use sha2::{Digest, Sha256};
+        format!(
+            "# Managed by SecretSpec {:x}",
+            Sha256::digest(value.as_bytes())
+        )
+    };
+    let path = home.join("aws-config");
+    let old = r#"credential_process = "/old/bin/secretspec" aws credentials --profile default"#;
+    fs::write(&path, format!("[default]\n{}\n{old}\n", marker(old))).unwrap();
+    f.success(CLI, &["aws", "configure", "--yes"], "");
+    let refreshed = fs::read_to_string(&path).unwrap();
+    assert!(!refreshed.contains("/old/bin"));
+    assert_eq!(refreshed.matches("credential_process").count(), 1);
+    let rc = home.join(".terraformrc");
+    let link = home.join(".terraform.d/plugins/terraform-credentials-secretspec");
+    let previous = "/old/bin/terraform-credentials-secretspec";
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(previous, &link).unwrap();
+    fs::write(
+        &rc,
+        format!(
+            "{}\r\ncredentials_helper \"secretspec\" {{\r\n  args = []\r\n}}\r\n",
+            marker(previous)
+        ),
+    )
+    .unwrap();
+    f.success(CLI, &["terraform", "configure", "--yes"], "");
+    assert_eq!(fs::read_link(&link).unwrap(), fs::canonicalize(TF).unwrap());
+    let saved = fs::read_to_string(&rc).unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("/other/terraform-credentials-secretspec", &link).unwrap();
+    for action in ["configure", "unconfigure"] {
+        f.failure(CLI, &["terraform", action, "--yes"], "");
+    }
+    assert_eq!(fs::read_to_string(&rc).unwrap(), saved);
+    assert_eq!(
+        fs::read_link(&link).unwrap(),
+        std::path::Path::new("/other/terraform-credentials-secretspec")
+    );
+}

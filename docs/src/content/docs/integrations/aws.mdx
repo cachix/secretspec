@@ -35,8 +35,10 @@ Project manifests, `SECRETSPEC_PROVIDER`, `SECRETSPEC_PROFILE` and
 
 Configure registers the absolute path to the running SecretSpec executable
 in `$AWS_CONFIG_FILE` (default `~/.aws/config`). It preserves other settings
-and refuses to replace a different process. For example, an installation in
-`/usr/local/bin` produces this entry.
+and refuses to replace a different process. If the executable moves during
+an upgrade, run configure again for each profile. Keep the generated comment
+above the command so SecretSpec can verify that the command is unchanged.
+An installation in `/usr/local/bin` uses the following command.
 
 ```ini
 [profile work]

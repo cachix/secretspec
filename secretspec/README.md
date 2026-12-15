@@ -142,6 +142,16 @@ $ secretspec run --profile production --provider dotenv -- npm start
 
 See the [Quick Start Guide](https://secretspec.dev/quick-start) for detailed instructions.
 
+## Coding agents
+
+Install the [official SecretSpec skill](https://secretspec.dev/skill.md) to help your agent edit `secretspec.toml`, diagnose missing secrets, and run commands without printing secret values.
+
+```sh
+npx skills add cachix/secretspec --skill secretspec
+```
+
+Agents can look up individual pages in [llms.txt](https://secretspec.dev/llms.txt) or read the [complete documentation](https://secretspec.dev/llms-full.txt) as Markdown.
+
 ## Installation
 
 ```shell-session

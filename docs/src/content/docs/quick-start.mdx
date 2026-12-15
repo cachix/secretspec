@@ -244,6 +244,22 @@ $ secretspec check
 $ secretspec run -- npm start
 ```
 
+## Coding agents
+
+Install the [official SecretSpec skill](/skill.md) for your coding agent from
+your project directory.
+
+```sh
+npx skills add cachix/secretspec --skill secretspec
+```
+
+Try asking your agent to check which secrets your test suite needs and report
+any missing names without printing values. The skill explains how to supply an
+[audit reason](/concepts/audit/) and use `secretspec check --explain`.
+
+For agents that read Markdown directly, [llms.txt](/llms.txt) links to each page
+and [llms-full.txt](/llms-full.txt) contains the full documentation.
+
 ## Next Steps
 
 - Continue with the commands in [Basic Usage](/basic-usage/)

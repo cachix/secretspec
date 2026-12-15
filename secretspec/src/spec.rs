@@ -936,7 +936,7 @@ impl Secret {
         self
     }
 
-    #[cfg(feature = "cli")]
+    #[cfg(any(feature = "cli", test))]
     pub(crate) fn into_config(self) -> ConfigSecret {
         self.config
     }

@@ -66,6 +66,9 @@ SecretSpec fixes this by separating secret **declaration** from secret **storage
 - **Composed Secrets (0.16+)**: Derive read-only values such as DSNs from declared secrets with strict, order-independent `${UPPERCASE_NAME}` references
 - **[Configuration Inheritance](https://secretspec.dev/concepts/inheritance/)**: Extend and override shared configurations using the `extends` feature
 - **[Audit Logging](https://secretspec.dev/concepts/audit/)**: Every secret access recorded locally (who, when, why, outcome) — on by default, secret values never logged
+- **[Cargo credential provider](https://secretspec.dev/integrations/cargo/)** (0.23+) stores registry tokens by index URL
+- **[AWS credential process](https://secretspec.dev/integrations/aws/)** (0.23+) supplies credentials to named AWS profiles
+- **[Terraform credentials helper](https://secretspec.dev/integrations/terraform/)** (0.23+) manages CLI tokens by service host
 - **[Docker credential helper](https://secretspec.dev/integrations/docker/)** (0.20+): Authenticate registry pulls and pushes through any SecretSpec provider
 - **[Git credential helper](https://secretspec.dev/integrations/git/)** (0.20+): Authenticate Git HTTPS and
   `git send-email` SMTP operations through any SecretSpec provider

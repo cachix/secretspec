@@ -1,0 +1,70 @@
+---
+title: Terraform credentials
+description: Use SecretSpec for Terraform CLI tokens on HCP Terraform and private service hosts.
+---
+
+import VersionCompatibility from '@cachix/site-kit/ui/VersionCompatibility.astro';
+
+<VersionCompatibility version="0.23" />
+
+The [Terraform credentials helper](https://developer.hashicorp.com/terraform/internals/credentials-helpers)
+stores CLI service tokens by hostname. Terraform provider authentication,
+input variables and state are outside its scope.
+
+Install `terraform-credentials-secretspec` alongside `secretspec` and choose a
+secure, writable default provider with `secretspec config init`. The helper
+uses the user configuration and the `default` SecretSpec profile. It ignores
+project manifests, `SECRETSPEC_PROVIDER`, `SECRETSPEC_PROFILE` and
+`SECRETSPEC_SCOPE`.
+
+## Register and sign in
+
+<VersionCompatibility version="0.23" />
+
+```bash
+secretspec terraform configure
+terraform login
+```
+
+Configure links the plugin into `~/.terraform.d/plugins` and adds the
+following block to `~/.terraformrc`. On Windows it uses
+`%APPDATA%/terraform.d/plugins` and `%APPDATA%/terraform.rc`. Creating a
+symbolic link requires the corresponding Windows permission.
+`TF_CLI_CONFIG_FILE` overrides the CLI configuration file.
+
+```hcl
+credentials_helper "secretspec" {
+  args = []
+}
+```
+
+Automatic setup expects HCL and refuses to replace another helper or plugin.
+If an upgrade changes the plugin path, run configure again. SecretSpec checks
+the existing link against the generated comment before replacing it.
+If you manage the file yourself, install the plugin in the plugin directory
+and add the block manually.
+
+To store an existing token, use the hidden prompt or pipe the token to login.
+The default host is `app.terraform.io`. A nonstandard port selects a separate record.
+
+```bash
+secretspec terraform login
+secretspec terraform login terraform.example.org:8443
+```
+
+Check for `TF_TOKEN_*` environment variables, explicit `credentials` blocks
+and entries in `credentials.tfrc.json` that may take precedence. Configure
+does not import or delete existing credentials.
+
+## Remove access
+
+<VersionCompatibility version="0.23" />
+
+```bash
+secretspec terraform logout terraform.example.org:8443
+secretspec terraform unconfigure
+```
+
+Logout deletes the selected host's token from the provider. Unconfigure
+removes the managed block and plugin link and retains stored credentials.
+Revoke obsolete tokens with the service that issued them.

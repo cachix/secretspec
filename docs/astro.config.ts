@@ -339,6 +339,18 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
               slug: "integrations/docker",
             },
             {
+              label: "Cargo credentials",
+              slug: "integrations/cargo",
+            },
+            {
+              label: "AWS credentials",
+              slug: "integrations/aws",
+            },
+            {
+              label: "Terraform credentials",
+              slug: "integrations/terraform",
+            },
+            {
               label: "Claude Code",
               slug: "integrations/claude-code",
             },

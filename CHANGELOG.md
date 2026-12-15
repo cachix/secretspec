@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cargo registries, AWS profiles and Terraform CLI hosts can now retrieve
+  credentials from your default SecretSpec provider without a project manifest.
+  Use `secretspec cargo configure`, `secretspec aws configure` or
+  `secretspec terraform configure` to register each integration.
 - Rust SDK users can list scopes and their members and inspect a profile's
   local secret descriptions and explicit `required` settings without resolving values.
 

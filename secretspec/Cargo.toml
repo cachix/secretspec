@@ -26,6 +26,16 @@ name = "git-credential-secretspec"
 path = "src/bin/git-credential-secretspec.rs"
 required-features = ["cli"]
 
+[[bin]]
+name = "cargo-credential-secretspec"
+path = "src/bin/cargo-credential-secretspec.rs"
+required-features = ["cli"]
+
+[[bin]]
+name = "terraform-credentials-secretspec"
+path = "src/bin/terraform-credentials-secretspec.rs"
+required-features = ["cli"]
+
 [dependencies]
 file-lease = "0.2.1"
 anstyle-parse.workspace = true

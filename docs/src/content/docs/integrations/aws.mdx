@@ -1,0 +1,76 @@
+---
+title: AWS credentials
+description: Supply a named AWS CLI or SDK profile from a SecretSpec provider.
+---
+
+import VersionCompatibility from '@cachix/site-kit/ui/VersionCompatibility.astro';
+
+<VersionCompatibility version="0.23" />
+
+AWS tools that support
+[`credential_process`](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sourcing-external.html)
+can ask SecretSpec for credentials when they need them. Use
+`secretspec config init` to choose a secure, writable default provider.
+Choose one that can authenticate independently of the AWS profile it serves
+to avoid a recursive lookup.
+
+## Set up a profile
+
+<VersionCompatibility version="0.23" />
+
+Start with a fresh AWS profile so that an existing credentials file entry
+cannot shadow the helper.
+
+```bash
+secretspec aws login --profile work
+secretspec aws configure --profile work
+aws sts get-caller-identity --profile work
+```
+
+Login prompts privately for the access key ID and secret access key. Omit
+`--profile` to select the AWS `default` profile. Each AWS profile has one
+record in the user default provider under SecretSpec's `default` profile.
+Project manifests, `SECRETSPEC_PROVIDER`, `SECRETSPEC_PROFILE` and
+`SECRETSPEC_SCOPE` are ignored.
+
+Configure registers the absolute path to the running SecretSpec executable
+in `$AWS_CONFIG_FILE` (default `~/.aws/config`). It preserves other settings
+and refuses to replace a different process. For example, an installation in
+`/usr/local/bin` produces this entry.
+
+```ini
+[profile work]
+credential_process = "/usr/local/bin/secretspec" aws credentials --profile work
+```
+
+The process writes version 1 JSON containing secrets to the AWS client. It
+refuses to print credentials directly to a terminal. Avoid logging its output.
+Check environment credentials and `~/.aws/credentials` if AWS uses a different
+identity. Configure leaves both untouched.
+
+## Import temporary credentials
+
+<VersionCompatibility version="0.23" />
+
+Pipe the output of a trusted source into login. For example, copy a snapshot
+of a session from an independent AWS CLI profile.
+
+```bash
+aws configure export-credentials --profile source --format process | secretspec aws login --profile work
+```
+
+Login accepts `AccessKeyId` and `SecretAccessKey`, plus optional `Version`
+(1), `SessionToken` and `Expiration` (RFC 3339). Expired records are rejected.
+Repeat the import to refresh a session. SecretSpec does not issue new AWS keys.
+
+## Remove access
+
+<VersionCompatibility version="0.23" />
+
+```bash
+secretspec aws logout --profile work
+secretspec aws unconfigure --profile work
+```
+
+Logout removes the provider record. Unconfigure removes the matching process
+entry while retaining stored credentials. Disable obsolete keys in AWS separately.

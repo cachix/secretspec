@@ -356,7 +356,7 @@ impl AuditLogger {
     /// auditing is disabled or no log location can be established. Never fails:
     /// any problem is reported to stderr and yields `None` (auditing off) rather
     /// than blocking secret access.
-    pub(crate) fn from_config(config: &AuditConfig) -> Option<Self> {
+    pub(crate) fn from_config(config: &AuditConfig, announce: bool) -> Option<Self> {
         if !config.enabled {
             return None;
         }
@@ -397,7 +397,7 @@ impl AuditLogger {
             }
         };
 
-        if first_run {
+        if first_run && announce {
             eprintln!(
                 "{} secretspec is now recording secret access to {} \
                  (disable with [audit] enabled = false in ~/.config/secretspec/config.toml)",
@@ -938,7 +938,7 @@ mod tests {
             enabled: false,
             ..Default::default()
         };
-        assert!(AuditLogger::from_config(&cfg).is_none());
+        assert!(AuditLogger::from_config(&cfg, true).is_none());
     }
 
     /// A relative configured path is rejected (it would scatter the log per-CWD),
@@ -950,7 +950,7 @@ mod tests {
             path: Some(PathBuf::from("relative/audit.log")),
             ..Default::default()
         };
-        assert!(AuditLogger::from_config(&cfg).is_none());
+        assert!(AuditLogger::from_config(&cfg, true).is_none());
     }
 
     /// Enabled with an absolute path builds a logger that creates and writes the
@@ -965,7 +965,7 @@ mod tests {
             ..Default::default()
         };
 
-        let logger = AuditLogger::from_config(&cfg).expect("auditing should be enabled");
+        let logger = AuditLogger::from_config(&cfg, true).expect("auditing should be enabled");
         logger.record(
             AuditAction::Get,
             AuditContext {

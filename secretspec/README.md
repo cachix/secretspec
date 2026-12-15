@@ -74,6 +74,8 @@ SecretSpec fixes this by separating secret **declaration** from secret **storage
   `git send-email` SMTP operations through any SecretSpec provider
 - **[Discovery](https://secretspec.dev/reference/cli#init)**: `secretspec init` to discover secrets from existing `.env` files
 - **[Claude Code credential integration](https://secretspec.dev/integrations/claude-code/)** (0.21+): Configure, store, and remove API or gateway credentials through Claude Code's native `apiKeyHelper`
+- **[Codex](https://secretspec.dev/integrations/codex/)** can retrieve an API key through SecretSpec in a dedicated Codex profile
+- **[Pi coding agent](https://secretspec.dev/integrations/pi/)** can run `secretspec get` to retrieve a provider's API key on demand
 
 ## Quick Start
 

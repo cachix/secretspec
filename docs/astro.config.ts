@@ -355,6 +355,14 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
               slug: "integrations/claude-code",
             },
             {
+              label: "Codex",
+              slug: "integrations/codex",
+            },
+            {
+              label: "Pi coding agent",
+              slug: "integrations/pi",
+            },
+            {
               label: "Adding an Integration",
               slug: "integrations/adding",
             },

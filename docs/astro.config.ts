@@ -337,6 +337,10 @@ Values can be resolved from: keyring (default), KeePass KDBX (0.17+), dotenv fil
               slug: "integrations/terraform",
             },
             {
+              label: "Cloudflare Wrangler",
+              slug: "integrations/wrangler",
+            },
+            {
               label: "Claude Code",
               slug: "integrations/claude-code",
             },

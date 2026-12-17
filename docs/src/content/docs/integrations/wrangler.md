@@ -7,6 +7,14 @@ Wrangler reads [`CLOUDFLARE_API_TOKEN`](https://developers.cloudflare.com/worker
 from its environment. Use `secretspec run` to supply the token when you deploy
 a Worker without saving it in a project `.env` file or your shell profile.
 
+:::note[Native credential storage]
+Wrangler still manages the OAuth credentials from `wrangler login`.
+[Cloudflare discussion #17671](https://github.com/cloudflare/workers-sdk/discussions/17671)
+proposes letting Wrangler use an external helper like SecretSpec to store
+tokens, replace them on refresh and remove them on logout. If you'd use
+this feature, upvote the proposal or share your use case there.
+:::
+
 To publish secrets for a Worker to use at runtime, see the
 [Cloudflare Secrets Store provider](/providers/cloudflare/).
 
@@ -42,8 +50,9 @@ secretspec set CLOUDFLARE_API_TOKEN
 
 ## Deploy a Worker
 
-Run `whoami` to check which Cloudflare account the token can access before
-deploying.
+The API token takes precedence over [Wrangler authentication profiles](https://developers.cloudflare.com/workers/wrangler/profiles/)
+for these commands. Run `whoami` to check which Cloudflare account the token
+can access before deploying.
 
 ```bash
 secretspec run --scope wrangler -- wrangler whoami
@@ -52,15 +61,3 @@ secretspec run --scope wrangler -- wrangler deploy
 
 If Wrangler is installed locally in your project, replace `wrangler` after
 `--` with `npx wrangler`.
-
-## What about `wrangler login`?
-
-The API token takes precedence over [Wrangler authentication profiles](https://developers.cloudflare.com/workers/wrangler/profiles/)
-for these commands. Existing OAuth credentials stay where Wrangler stored them.
-
-When Wrangler refreshes an OAuth session, it needs to save the replacement
-tokens. Environment injection alone can't write them back to SecretSpec.
-[Cloudflare discussion #17671](https://github.com/cloudflare/workers-sdk/discussions/17671)
-proposes letting Wrangler read, replace and delete OAuth credentials through
-an external helper. If you'd use this with SecretSpec, upvote the proposal
-or share your use case there.

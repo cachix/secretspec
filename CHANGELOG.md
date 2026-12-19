@@ -46,8 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `nixos link` prompts once per sealed credential item, even when several
     provider aliases reference the same `systemd-credential` item.
   - `manifest` accepts a bare path and copies the manifest into the Nix store;
-    `nixos exec --file` (with optional `--profile`) can bootstrap from a local
-    manifest before the first switch installs a plan.
+    `nixos exec` can bootstrap from a local manifest (auto-detected
+    `secretspec.toml` or `--file`, with optional `--profile`) before the first
+    switch installs a plan.
   - `nixos refresh` reports that `nixos-rebuild switch` installs a missing
     plan, and uses provider CLI paths from `extraPackages`.
   - Sealed credentials and cached secrets decrypt on systemd 262, accepting

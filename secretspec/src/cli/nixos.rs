@@ -112,11 +112,17 @@ pub(super) fn run(
             profile,
             command,
         } => {
-            let bootstrap_from_file = file.is_some() && (typed.file || !plan.exists());
-            if bootstrap_from_file {
-                let manifest = file.as_deref().expect("checked above");
+            let plan_missing = !plan.exists();
+            let manifest: Option<PathBuf> = if let Some(file) = file {
+                (typed.file || plan_missing).then(|| file.clone())
+            } else if plan_missing && plan == std::path::Path::new(nixos::DEFAULT_PLAN) {
+                crate::secrets::find_config_file().ok()
+            } else {
+                None
+            };
+            if let Some(manifest) = manifest {
                 let profile = profile.as_deref().unwrap_or("default");
-                nixos::exec_manifest(manifest, profile, &command, reason.as_deref())
+                nixos::exec_manifest(&manifest, profile, &command, reason.as_deref())
                     .into_diagnostic()
                     .wrap_err("Failed to run command with Nix secrets")
             } else {

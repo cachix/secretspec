@@ -262,10 +262,11 @@ $ sudo nix run .#secretspec -- nixos exec \
 ```
 
 `--file` uses the module’s default `/run/secretspec`,
-`/var/lib/secretspec/cache`, and `/var/lib/secretspec/credentials` paths. Use
-`--profile` when the host uses a non-default profile. For custom
-`runtimeDir`, `credentialsDir`, or `extraPackages`, build the host plan and
-pass it with `--plan <path>` instead.
+`/var/lib/secretspec/cache`, and `/var/lib/secretspec/credentials` paths. When
+no installed plan exists and `--file` is omitted, `secretspec.toml` is
+auto-detected by walking up from the current directory. Use `--profile` when
+the host uses a non-default profile. For custom `runtimeDir`, `credentialsDir`,
+or `extraPackages`, build the host plan and pass it with `--plan <path>` instead.
 
 ## Configuration
 

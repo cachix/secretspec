@@ -356,6 +356,11 @@ in
           "--profile production -- sh -c "
           "'test \"$SECRETSPEC_PROFILE\" = production && test -f \"$SECRETSPEC_FILE\" && exec secretspec check'"
       )
+      machine.succeed("mkdir -p /tmp/bootstrap && cp /etc/exec-file-test.toml /tmp/bootstrap/secretspec.toml")
+      machine.succeed(
+          "cd /tmp/bootstrap && TOKEN=exec-file-secret secretspec nixos exec --profile production -- sh -c "
+          "'test \"$SECRETSPEC_PROFILE\" = production && test -f \"$SECRETSPEC_FILE\" && exec secretspec check'"
+      )
     '';
   };
 }

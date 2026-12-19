@@ -340,7 +340,9 @@ installing `bws` globally. `--plan` defaults to `/etc/secretspec/plan.json`.
 
 Before the first switch has installed the plan, pass the local manifest with
 `--file` (and optionally `--profile`, default `default`) to bootstrap with the
-module’s default runtime, cache, and credentials directories:
+module’s default runtime, cache, and credentials directories. If `--file` is
+omitted while `/etc/secretspec/plan.json` is missing, `secretspec.toml` is
+auto-detected by walking up from the current directory:
 
 ```bash
 $ sudo secretspec nixos exec --file ./secretspec.toml --profile production -- \

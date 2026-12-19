@@ -68,6 +68,8 @@
           nixos-module-refresh = tests.module-refresh;
           nixos-module-settings = tests.module-settings;
           nixos-module-extends = tests.module-extends;
+          nixos-module-manifest-path = tests.module-manifest-path;
+          nixos-exec-file = tests.exec-file;
         }
       );
     };

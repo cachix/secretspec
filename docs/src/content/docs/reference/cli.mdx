@@ -338,6 +338,19 @@ The child process inherits `SECRETSPEC_FILE` pointing at the plan manifest and
 environment as `secretspec.service` without exporting `BWS_ACCESS_TOKEN` or
 installing `bws` globally. `--plan` defaults to `/etc/secretspec/plan.json`.
 
+Before the first switch has installed the plan, pass the local manifest with
+`--file` (and optionally `--profile`, default `default`) to bootstrap with the
+module’s default runtime, cache, and credentials directories:
+
+```bash
+$ sudo secretspec nixos exec --file ./secretspec.toml --profile production -- \
+  secretspec set API_TOKEN --from-file -
+```
+
+`--file` does not carry custom `runtimeDir`, `cacheDir`, `credentialsDir`, or
+`extraPackages` settings; build the host plan and pass it with `--plan` when
+those are customized.
+
 ### docker configure {/* #docker-configure-020 */}
 
 <VersionCompatibility version="0.20" />

@@ -55,6 +55,9 @@ pub(super) enum NixosAction {
         /// Value-free plan installed by the NixOS module
         #[arg(long, value_name = "FILE", default_value = nixos::DEFAULT_PLAN)]
         plan: PathBuf,
+        /// Profile used with `--file` when bootstrapping from a manifest
+        #[arg(short = 'P', long, env = "SECRETSPEC_PROFILE")]
+        profile: Option<String>,
         /// Command and arguments to run
         #[arg(trailing_var_arg = true, required = true, value_hint = clap::ValueHint::CommandWithArguments)]
         command: Vec<String>,
@@ -66,7 +69,7 @@ pub(super) fn run(
     file: &Option<PathBuf>,
     reason: &Option<String>,
     caller: &Option<CallerContext>,
-    _typed: TypedArgs,
+    typed: TypedArgs,
 ) -> Result<()> {
     match action {
         NixosAction::Link {
@@ -104,9 +107,24 @@ pub(super) fn run(
             print_refresh_report(&report, check);
             Ok(())
         }
-        NixosAction::Exec { plan, command } => nixos::exec(&plan, &command, reason.as_deref())
-            .into_diagnostic()
-            .wrap_err("Failed to run command with Nix secrets"),
+        NixosAction::Exec {
+            plan,
+            profile,
+            command,
+        } => {
+            let bootstrap_from_file = file.is_some() && (typed.file || !plan.exists());
+            if bootstrap_from_file {
+                let manifest = file.as_deref().expect("checked above");
+                let profile = profile.as_deref().unwrap_or("default");
+                nixos::exec_manifest(manifest, profile, &command, reason.as_deref())
+                    .into_diagnostic()
+                    .wrap_err("Failed to run command with Nix secrets")
+            } else {
+                nixos::exec(&plan, &command, reason.as_deref())
+                    .into_diagnostic()
+                    .wrap_err("Failed to run command with Nix secrets")
+            }
+        }
     }
 }
 

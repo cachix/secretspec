@@ -251,6 +251,22 @@ Re-run with `--force` to rotate a linked credential.
 The command is available in SecretSpec 0.22+. If the nixpkgs package is older,
 run the same binary version that the configuration pins.
 
+If a provider needs its first value created before the first switch (for
+example, a new KDBX database), bootstrap it with the local manifest and sealed
+credentials:
+
+```bash
+$ sudo nix run .#secretspec -- nixos exec \
+    --file ./secretspec.toml --profile production -- \
+    secretspec set DATABASE_PASSWORD --from-file /secure/database-password
+```
+
+`--file` uses the module’s default `/run/secretspec`,
+`/var/lib/secretspec/cache`, and `/var/lib/secretspec/credentials` paths. Use
+`--profile` when the host uses a non-default profile. For custom
+`runtimeDir`, `credentialsDir`, or `extraPackages`, build the host plan and
+pass it with `--plan <path>` instead.
+
 ## Configuration
 
 The same core options are available from the NixOS, Home Manager, and
@@ -500,7 +516,9 @@ $ sudo secretspec nixos exec -- secretspec set API_TOKEN --from-file -
 This is the supported way to run SecretSpec operations on the machine without
 exporting `BWS_ACCESS_TOKEN` or installing the provider CLI system-wide. The
 child process gets `SECRETSPEC_FILE` pointing at the installed plan manifest,
-so provider aliases from the host configuration are available.
+so provider aliases from the host configuration are available. Before the first
+switch has installed the plan, pass `--file ./secretspec.toml` to bootstrap;
+see [Bootstrap a host](#bootstrap-a-host).
 
 `extraPackages` makes provider executables available on `PATH`; it does not
 translate SecretSpec credentials into each provider CLI's environment variables.

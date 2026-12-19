@@ -351,6 +351,49 @@ pub fn exec(plan_path: &Path, command: &[String], reason: Option<&str>) -> Resul
     platform::exec(&plan, command, reason)
 }
 
+/// Builds a bootstrap plan from a manifest path for `nixos exec` before the
+/// first switch has installed `/etc/secretspec/plan.json`.
+pub fn plan_for_manifest(manifest: &Path, profile: &str) -> Result<Plan> {
+    let manifest = std::fs::canonicalize(manifest).map_err(|error| {
+        SecretSpecError::ProviderOperationFailed(format!(
+            "cannot read Nix manifest '{}': {error}",
+            manifest.display()
+        ))
+    })?;
+    let plan = Plan {
+        schema: PLAN_SCHEMA,
+        manifest,
+        profile: profile.to_string(),
+        runtime_dir: PathBuf::from(DEFAULT_RUNTIME),
+        cache_dir: PathBuf::from(DEFAULT_CACHE),
+        credentials_dir: PathBuf::from(DEFAULT_CREDENTIALS),
+        systemd_creds: None,
+        systemctl: None,
+        restart_command: None,
+        path: String::new(),
+        restart_units: false,
+        secrets: Vec::new(),
+        templates: Vec::new(),
+    };
+    plan.validate()?;
+    Ok(plan)
+}
+
+/// Runs a command with a local manifest before an installed plan exists.
+///
+/// Uses the module's default runtime and credentials directories and no
+/// `extraPackages`; use `--plan` for a configured host plan.
+pub fn exec_manifest(
+    manifest: &Path,
+    profile: &str,
+    command: &[String],
+    reason: Option<&str>,
+) -> Result<()> {
+    ensure_root()?;
+    let plan = plan_for_manifest(manifest, profile)?;
+    platform::exec(&plan, command, reason)
+}
+
 /// Runs `nixos link`: prompts for provider credentials declared with a
 /// `systemd-credential` source and seals them for this host.
 pub fn link(

@@ -6,6 +6,8 @@
 #   nix-build nix/tests -A module-refresh
 #   nix-build nix/tests -A module-settings
 #   nix-build nix/tests -A module-extends
+#   nix-build nix/tests -A module-manifest-path
+#   nix-build nix/tests -A exec-file
 #
 # These are NixOS VM tests and can run on non-NixOS Linux hosts. The
 # systemd-creds test uses the host credential key, not TPM2.
@@ -109,7 +111,7 @@ in
   # Module wiring: activation mode creates the runtime files before consumers.
   # The package is a stub so this test does not depend on a released binary;
   # Rust behavior is covered by the crate tests.
-    module-activation = nixosTest {
+  module-activation = nixosTest {
     name = "secretspec-module-activation";
     nodes.machine = { config, pkgs, ... }: {
       imports = [ ../../nix/nixos.nix ];
@@ -288,6 +290,72 @@ in
       machine.succeed("test \"$(cat /run/child.out)\" = child-secret")
       machine.succeed("test \"$(stat -c %a /run/secretspec/current/secrets/TOKEN)\" = 400")
       machine.succeed("test \"$(stat -c %a /run/secretspec/current/secrets/EXTRA)\" = 400")
+    '';
+  };
+
+  # A bare path manifest is copied into the store and provisioned normally.
+  module-manifest-path = nixosTest {
+    name = "secretspec-module-manifest-path";
+    nodes.machine = { pkgs, ... }: {
+      imports = [ ../../nix/nixos.nix ];
+      system.stateVersion = "26.05";
+
+      services.secretspec = {
+        enable = true;
+        package = secretspecPackage;
+        manifest = ./module-manifest-path.toml;
+        useSystemdActivation = true;
+      };
+
+      systemd.services.secretspec.environment.TOKEN = "path-secret";
+
+      systemd.services.consumer = {
+        wantedBy = [ "multi-user.target" ];
+        after = [ "secretspec.service" ];
+        requires = [ "secretspec.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${pkgs.bash}/bin/bash -c 'cat /run/secretspec/current/secrets/TOKEN > /run/secret.out'";
+        };
+      };
+    };
+    testScript = ''
+      machine.wait_for_unit("consumer.service")
+      machine.succeed("test \"$(cat /run/secret.out)\" = path-secret")
+      machine.succeed("test \"$(stat -c %a /run/secretspec/current/secrets/TOKEN)\" = 400")
+    '';
+  };
+
+  # A local manifest bootstraps `nixos exec` before a plan is installed.
+  exec-file = nixosTest {
+    name = "secretspec-exec-file";
+    nodes.machine = { pkgs, ... }: {
+      system.stateVersion = "26.05";
+      environment.systemPackages = [ secretspecPackage ];
+      environment.etc."exec-file-test.toml".text = ''
+        [project]
+        name = "exec-file-test"
+        revision = "1.0"
+        require_reason = false
+
+        [providers]
+        test-env = "env://"
+
+        [profiles.default]
+        TOKEN = { description = "default token", providers = ["test-env"] }
+
+        [profiles.production]
+        TOKEN = { description = "production token", providers = ["test-env"] }
+      '';
+    };
+    testScript = ''
+      machine.succeed("test ! -e /etc/secretspec/plan.json")
+      machine.succeed(
+          "TOKEN=exec-file-secret secretspec nixos exec --file /etc/exec-file-test.toml "
+          "--profile production -- sh -c "
+          "'test \"$SECRETSPEC_PROFILE\" = production && test -f \"$SECRETSPEC_FILE\" && exec secretspec check'"
+      )
     '';
   };
 }

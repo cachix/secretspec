@@ -162,7 +162,7 @@ in
       description = "Manifest path used by the generated plan.";
       default =
         if cfg.manifest != null then
-          cfg.manifest
+          if builtins.isPath cfg.manifest then "${cfg.manifest}" else cfg.manifest
         else if cfg.settings != null then
           tomlFormat.generate "secretspec.toml" cfg.settings
         else

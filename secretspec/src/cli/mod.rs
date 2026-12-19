@@ -3186,6 +3186,39 @@ API_KEY = { description = "Existing" }
             }
             _ => panic!("expected nixos refresh"),
         }
+
+        let cli = Cli::try_parse_from([
+            "secretspec",
+            "nixos",
+            "exec",
+            "--file",
+            "./secretspec.toml",
+            "--profile",
+            "production",
+            "--",
+            "secretspec",
+            "get",
+            "TOKEN",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.file,
+            Some(std::path::PathBuf::from("./secretspec.toml"))
+        );
+        match cli.command {
+            Commands::Nixos {
+                action:
+                    nixos::NixosAction::Exec {
+                        plan: _,
+                        profile,
+                        command,
+                    },
+            } => {
+                assert_eq!(profile.as_deref(), Some("production"));
+                assert_eq!(command, vec!["secretspec", "get", "TOKEN"]);
+            }
+            _ => panic!("expected nixos exec"),
+        }
     }
 
     #[test]

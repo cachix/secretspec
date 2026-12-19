@@ -1,0 +1,10 @@
+[project]
+name = "nixos-manifest-path-test"
+revision = "1.0"
+require_reason = false
+
+[providers]
+test-env = "env://"
+
+[profiles.default]
+TOKEN = { description = "path token", providers = ["test-env"] }

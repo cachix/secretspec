@@ -348,6 +348,30 @@ TOKEN = { description = "test", providers = ["one", "two"] }
 }
 
 #[test]
+fn manifest_bootstrap_plan_uses_module_defaults() {
+    let temp = tempfile::tempdir().unwrap();
+    let manifest = temp.path().join("secretspec.toml");
+    std::fs::write(
+        &manifest,
+        "[project]\nname = \"bootstrap\"\nrevision = \"1.0\"\n",
+    )
+    .unwrap();
+    let plan = plan_for_manifest(&manifest, "production").unwrap();
+    assert_eq!(plan.manifest, manifest.canonicalize().unwrap());
+    assert_eq!(plan.profile, "production");
+    assert_eq!(plan.runtime_dir, PathBuf::from(DEFAULT_RUNTIME));
+    assert_eq!(plan.cache_dir, PathBuf::from(DEFAULT_CACHE));
+    assert_eq!(plan.credentials_dir, PathBuf::from(DEFAULT_CREDENTIALS));
+    assert_eq!(plan.path, "");
+    assert!(!plan.restart_units);
+    assert!(plan.systemd_creds.is_none());
+    assert!(plan.secrets.is_empty());
+    assert!(plan.templates.is_empty());
+    assert!(plan_for_manifest(&temp.path().join("missing.toml"), "default").is_err());
+    assert!(plan_for_manifest(&manifest, "").is_err());
+}
+
+#[test]
 fn restart_requests_run_after_the_new_generation_is_published() {
     let temp = tempfile::tempdir().unwrap();
     let runtime = temp.path().join("run");

@@ -76,6 +76,12 @@ jobs:
       - name: Module with an extended manifest
         run: nix build .#checks.x86_64-linux.nixos-module-extends --no-link --max-jobs 2 -L
 
+      - name: Module with a bare-path manifest
+        run: nix build .#checks.x86_64-linux.nixos-module-manifest-path --no-link --max-jobs 2 -L
+
+      - name: nixos exec bootstrap from local manifest
+        run: nix build .#checks.x86_64-linux.nixos-exec-file --no-link --max-jobs 2 -L
+
   modules:
     name: Home Manager and nix-darwin tests
     runs-on: ubuntu-latest

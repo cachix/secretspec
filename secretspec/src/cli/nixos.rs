@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub(super) enum NixosAction {
-    /// Seal the provider credentials declared for this host (0.22+)
+    /// Seal the provider credentials declared for this host (0.23+)
     ///
     /// Finds provider aliases whose credentials source is
     /// `systemd-credential://`, prompts with hidden input, and encrypts each
@@ -26,7 +26,7 @@ pub(super) enum NixosAction {
         #[arg(long, value_name = "FILE")]
         systemd_creds: Option<PathBuf>,
     },
-    /// Resolve the installed Nix plan into runtime files (0.22+)
+    /// Resolve the installed Nix plan into runtime files (0.23+)
     ///
     /// This is the same operation the NixOS, Home Manager, and nix-darwin
     /// modules run during activation. It can use the encrypted last-known-good
@@ -45,7 +45,7 @@ pub(super) enum NixosAction {
         #[arg(long)]
         no_elevate: bool,
     },
-    /// Run a command with the installed plan's credentials and provider tools (0.22+)
+    /// Run a command with the installed plan's credentials and provider tools (0.23+)
     ///
     /// This uses the same sealed provider credentials and `extraPackages` PATH
     /// as `secretspec.service`, so commands such as

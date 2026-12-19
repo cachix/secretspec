@@ -142,7 +142,7 @@ declarations it created. Review those declarations instead of replacing them
 in the next step. See [Migration](/migration/) for details.
 
 For NixOS, Home Manager, and nix-darwin hosts, the
-[Nix integrations guide](/integrations/nixos/) (0.22+) provisions declared
+[Nix integrations guide](/integrations/nixos/) (0.23+) provisions declared
 secrets into runtime files, systemd credentials, and templates without putting
 values in the Nix store. Provider aliases used by the system service must be
 declared in the project `secretspec.toml`, not only in a user-global config.
@@ -249,6 +249,23 @@ $ secretspec set DATABASE_URL
 $ secretspec check
 $ secretspec run -- npm start
 ```
+
+## Coding agents
+
+Install the [official SecretSpec skill](/skill.md) for your coding agent from
+your project directory.
+
+```sh
+npx skills add cachix/secretspec --skill secretspec
+```
+
+For example, ask your agent to replace a `DATABASE_URL` environment lookup
+with a [SecretSpec SDK](/sdk/overview/) call and pass the result directly to
+your database client. The skill also covers [audit reasons](/concepts/audit/)
+and checking for missing secrets without printing values.
+
+For agents that read Markdown directly, [llms.txt](/llms.txt) links to each page
+and [llms-full.txt](/llms-full.txt) contains the full documentation.
 
 ## Next Steps
 

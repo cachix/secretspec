@@ -1,3 +1,4 @@
+use super::managed_file::{ensure_unchanged, read_optional, restore_file, write_json_atomically};
 use super::{TypedArgs, load_secrets, shell_quote};
 use crate::integration::docker::{
     CredentialSource, EmbeddedDockerCredentials, HELPER_NAME, ManagedCredential, UsernameSource,
@@ -10,11 +11,9 @@ use clap::Subcommand;
 use miette::{IntoDiagnostic, Result, WrapErr, miette};
 use serde_json::{Map, Value};
 use std::fs;
-use std::io::{ErrorKind, IsTerminal, Write};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::io::IsTerminal;
+
 use std::path::{Path, PathBuf};
-use tempfile::NamedTempFile;
 
 #[derive(Subcommand)]
 pub(super) enum DockerAction {
@@ -667,111 +666,6 @@ fn confirm(yes: bool, prompt: &str) -> Result<bool> {
         return Ok(false);
     }
     Ok(true)
-}
-
-fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(contents) => Ok(Some(contents)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error)
-            .into_diagnostic()
-            .wrap_err_with(|| format!("Failed to read {}", path.display())),
-    }
-}
-
-fn ensure_unchanged(path: &Path, expected: Option<&[u8]>) -> Result<()> {
-    if read_optional(path)?.as_deref() != expected {
-        return Err(miette!(
-            "{} changed during this operation; no changes were made; rerun the command",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
-fn write_json_atomically(path: &Path, value: &Value, owner_only: bool) -> Result<()> {
-    let directory = path
-        .parent()
-        .ok_or_else(|| miette!("{} has no parent directory", path.display()))?;
-    fs::create_dir_all(directory)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Failed to create {}", directory.display()))?;
-    let permissions = (!owner_only)
-        .then(|| {
-            fs::metadata(path)
-                .ok()
-                .map(|metadata| metadata.permissions())
-        })
-        .flatten();
-    let mut temporary = NamedTempFile::new_in(directory)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Failed to create temporary file in {}", directory.display()))?;
-    serde_json::to_writer_pretty(&mut temporary, value).into_diagnostic()?;
-    temporary.write_all(b"\n").into_diagnostic()?;
-    temporary.flush().into_diagnostic()?;
-    if let Some(permissions) = permissions {
-        temporary
-            .as_file()
-            .set_permissions(permissions)
-            .into_diagnostic()?;
-    } else {
-        #[cfg(unix)]
-        temporary
-            .as_file()
-            .set_permissions(fs::Permissions::from_mode(0o600))
-            .into_diagnostic()?;
-    }
-    temporary.as_file().sync_all().into_diagnostic()?;
-    temporary.persist(path).map_err(|error| {
-        miette!(
-            "Failed to atomically replace {}: {}",
-            path.display(),
-            error.error
-        )
-    })?;
-    Ok(())
-}
-
-fn restore_file(path: &Path, contents: Option<&[u8]>, owner_only: bool) -> Result<()> {
-    match contents {
-        Some(contents) => {
-            let directory = path
-                .parent()
-                .ok_or_else(|| miette!("{} has no parent directory", path.display()))?;
-            let permissions = (!owner_only)
-                .then(|| {
-                    fs::metadata(path)
-                        .ok()
-                        .map(|metadata| metadata.permissions())
-                })
-                .flatten();
-            let mut temporary = NamedTempFile::new_in(directory).into_diagnostic()?;
-            temporary.write_all(contents).into_diagnostic()?;
-            temporary.flush().into_diagnostic()?;
-            if let Some(permissions) = permissions {
-                temporary
-                    .as_file()
-                    .set_permissions(permissions)
-                    .into_diagnostic()?;
-            } else {
-                #[cfg(unix)]
-                temporary
-                    .as_file()
-                    .set_permissions(fs::Permissions::from_mode(0o600))
-                    .into_diagnostic()?;
-            }
-            temporary.as_file().sync_all().into_diagnostic()?;
-            temporary.persist(path).map_err(|error| {
-                miette!("Failed to restore {}: {}", path.display(), error.error)
-            })?;
-        }
-        None => {
-            if path.try_exists().into_diagnostic()? {
-                fs::remove_file(path).into_diagnostic()?;
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

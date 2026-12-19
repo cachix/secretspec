@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- On macOS, memory-backed file exports from separate processes now share RAM volumes when they have the same owner.
+- Cargo registries, AWS profiles and Terraform CLI hosts can now retrieve
+  credentials from your default SecretSpec provider without a project manifest.
+  Use `secretspec cargo configure`, `secretspec aws configure` or
+  `secretspec terraform configure` to register each integration. Rerun configure
+  to refresh managed AWS and Terraform registrations after moving the binaries.
+- Rust SDK users can list scopes and their members and inspect a profile's
+  local secret descriptions and explicit `required` settings without resolving values.
 
-- NixOS integration (0.22+). `secretspec nixos link` seals the provider
+- NixOS integration (0.23+). `secretspec nixos link` seals the provider
   credentials declared with a `systemd-credential` source, and
   `secretspec nixos refresh` installs selected values into atomically switched
   `/run/secretspec` generations. A new `services.secretspec` NixOS module
@@ -21,12 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to a systemd oneshot when `systemd-sysusers` or `userborn` manages users;
   activation installs files only and systemd mode performs restarts after the
   generation is published. No secret value enters Nix evaluation or the Nix
-  store. `secretspec nixos exec -- COMMAND` (0.22+) runs a command with the
+  store. `secretspec nixos exec -- COMMAND` (0.23+) runs a command with the
   installed plan's manifest, sealed provider credentials, and `extraPackages`
   `PATH`, so provider operations use the same environment as the service
   without exporting tokens globally.
 
-- Home Manager and nix-darwin modules (0.22+) expose the same
+- Home Manager and nix-darwin modules (0.23+) expose the same
   `services.secretspec` options as the NixOS module. Home Manager refreshes as
   the invoking user under `~/.local/state/secretspec`; nix-darwin refreshes as
   root under `/run/secretspec`. Both default secrets to mode `0400`, support
@@ -34,11 +40,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   systemd-only encrypted cache. `secretspec nixos refresh --no-elevate`
   supports user-level refreshes without a `sudo` re-exec.
 
-- NixOS integration behavior (0.22+):
+- NixOS integration behavior (0.23+):
   - Secret names and `required` flags are read from the selected manifest
     profile, including store-backed `extends` parents.
   - `nixos link` prompts once per sealed credential item, even when several
     provider aliases reference the same `systemd-credential` item.
+  - `manifest` accepts a bare path and copies the manifest into the Nix store;
+    `nixos exec --file` (with optional `--profile`) can bootstrap from a local
+    manifest before the first switch installs a plan.
   - `nixos refresh` reports that `nixos-rebuild switch` installs a missing
     plan, and uses provider CLI paths from `extraPackages`.
   - Sealed credentials and cached secrets decrypt on systemd 262, accepting
@@ -51,9 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `nix-daemon` is a weak dependent of `secretspec.service`, so a provider
     failure does not leave the machine without working Nix.
 
-- The Nix integration modules (0.22+) accept a value-free `services.secretspec.settings` attribute set. The manifest is generated as `secretspec.toml` in the Nix store with `pkgs.formats.toml`, so a checked-in manifest is optional and no file is written into the user's configuration directory.
+- The Nix integration modules (0.23+) accept a value-free `services.secretspec.settings` attribute set. The manifest is generated as `secretspec.toml` in the Nix store with `pkgs.formats.toml`, so a checked-in manifest is optional and no file is written into the user's configuration directory.
 
-- `services.secretspec.buildFeatures` (0.22+) applies `package.override` for
+- `services.secretspec.buildFeatures` (0.23+) applies `package.override` for
   the flake package, so hosts select provider features with one list. The flake
   package remains CLI-only by default; for example,
   `buildFeatures = [ "cli" "sops" "openbao" ];`.
@@ -61,6 +70,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The NixOS integration creates `/var/lib/secretspec` with mode 0755 so setup
   tools can read the non-secret provider alias file. The credentials and cache
   subdirectories remain mode 0700.
+
+### Fixed
+
+- The Haskell SDK locates `libsecretspec` through `pkg-config` by default.
+  Pass `-f-use-pkg-config` when supplying library directories and linker flags manually.
+
+- `secretspec run` preserves the child command's exit status when the Unix
+  signal-forwarding thread exits during shutdown.
+
+## [0.22.0] - 2026-12-08
+
+SecretSpec 0.22 automatically redacts secrets from command output and improves cleanup for secret files. The release also includes provider security fixes, an Elixir SDK, and versioned container images.
+
+### Added
+
+- On macOS, memory-backed file exports from separate processes now share RAM volumes when they have the same owner.
 
 - Vault and OpenBao (0.22+) read KV fields that hold a JSON object, array,
   number, or boolean as JSON text instead of reporting the secret as missing.
@@ -177,6 +202,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a compatible SecretSpec executable.
 
 ### Fixed
+
+- On Windows, file secrets work when the system temporary directory has shared
+  permissions. SecretSpec creates its secret-file directory with private access.
+
+- Malformed dotenv files and age-decrypted dotenv content no longer expose
+  secret-bearing source text in provider warnings or error diagnostics.
+  In Rust, `SecretSpecError::Dotenv` now contains a sanitized message instead
+  of the raw dotenv parser error.
 
 - The Node SDK reports both the local native addon error and the platform
   package error when neither can be loaded.

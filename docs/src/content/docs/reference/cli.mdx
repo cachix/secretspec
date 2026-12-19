@@ -283,9 +283,9 @@ A read-only source provider is rejected. A built-in alias that declares no
 credentials reports that there is nothing to store. An external alias with no
 mappings may still request credentials dynamically (0.21+).
 
-### nixos link {/* #nixos-link-022 */}
+### nixos link {/* #nixos-link-023 */}
 
-<VersionCompatibility version="0.22" />
+<VersionCompatibility version="0.23" />
 
 Seal the provider credentials declared by a NixOS manifest on this host. It
 finds aliases whose credential source resolves to `systemd-credential://`,
@@ -301,9 +301,9 @@ part of argv or shell history. `--force` rotates credentials that are already
 linked. Run this once on a fresh machine before the first
 `nixos-rebuild switch`; see the [NixOS integration](/integrations/nixos/).
 
-### nixos refresh {/* #nixos-refresh-022 */}
+### nixos refresh {/* #nixos-refresh-023 */}
 
-<VersionCompatibility version="0.22" />
+<VersionCompatibility version="0.23" />
 
 Resolve the value-free plan installed by the NixOS, Home Manager, or nix-darwin
 module into the configured runtime directory. This is the same operation used
@@ -322,9 +322,9 @@ If a provider is unreachable, the command uses the encrypted last-known-good
 cache. The plan contains names, paths, modes, and template placeholders only;
 values are never read from the Nix store.
 
-### nixos exec {/* #nixos-exec-022 */}
+### nixos exec {/* #nixos-exec-023 */}
 
-<VersionCompatibility version="0.22" />
+<VersionCompatibility version="0.23" />
 
 Run a command with the installed plan’s manifest, sealed provider credentials,
 and provider CLI `PATH`.
@@ -350,6 +350,54 @@ $ sudo secretspec nixos exec --file ./secretspec.toml --profile production -- \
 `--file` does not carry custom `runtimeDir`, `cacheDir`, `credentialsDir`, or
 `extraPackages` settings; build the host plan and pass it with `--plan` when
 those are customized.
+
+### cargo
+
+<VersionCompatibility version="0.23" />
+
+Manage [Cargo registry tokens](/integrations/cargo/) in your default provider.
+Login prompts privately or reads a token from stdin. The default is crates.io.
+
+```bash
+secretspec cargo configure [--yes]
+secretspec cargo login [--index-url URL]
+secretspec cargo logout [--index-url URL]
+secretspec cargo unconfigure [--yes]
+```
+
+### aws
+
+<VersionCompatibility version="0.23" />
+
+Manage [AWS credentials](/integrations/aws/) for an AWS profile (default
+`default`). Login accepts a key pair interactively or version 1 JSON on stdin.
+The AWS CLI or SDK invokes `credentials` to read sensitive JSON.
+
+```bash
+secretspec aws configure [--profile NAME] [--yes]
+secretspec aws login [--profile NAME]
+secretspec aws credentials [--profile NAME]
+secretspec aws logout [--profile NAME]
+secretspec aws unconfigure [--profile NAME] [--yes]
+```
+
+### terraform
+
+<VersionCompatibility version="0.23" />
+
+Manage [Terraform CLI tokens](/integrations/terraform/) for a service host
+(default `app.terraform.io`). Login prompts privately or reads a token from stdin.
+
+```bash
+secretspec terraform configure [--yes]
+secretspec terraform login [HOST]
+secretspec terraform logout [HOST]
+secretspec terraform unconfigure [--yes]
+```
+
+For Cargo, AWS and Terraform, `--yes` confirms configuration changes without
+a prompt. Logout deletes a provider record. Unconfigure removes registration
+and retains stored credentials. All three use embedded specs and reject `--file`.
 
 ### docker configure {/* #docker-configure-020 */}
 

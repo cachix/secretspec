@@ -1,0 +1,66 @@
+name: Publish Elixir SDK
+
+on:
+  push:
+    tags: ["v**"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Test release package
+    uses: ./.github/workflows/elixir-package.yml
+
+  publish:
+    name: Publish to Hex
+    needs: package
+    if: github.repository == 'cachix/secretspec'
+    runs-on: ubuntu-latest
+    concurrency: hex-${{ github.ref }}
+    environment:
+      name: hex
+      url: https://hex.pm/packages/secretspec
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: secretspec-ex
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: "28"
+          elixir-version: "1.19"
+      - name: Install Hex
+        run: mix local.hex 2.8.0 --force
+      - name: Fetch Elixir dependencies
+        run: mix deps.get --check-locked
+      - name: Publish package and docs with Workload Identity
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          release="$RUNNER_TEMP/hex-release.json"
+          status=$(curl --silent --show-error --retry 2 --max-time 15 \
+            --output "$release" --write-out '%{http_code}' \
+            "https://hex.pm/api/packages/secretspec/releases/$version")
+          case "$status" in
+            404)
+              mix hex.publish --yes
+              ;;
+            200)
+              jq -e --arg version "$version" '.version == $version and (.has_docs | type == "boolean")' "$release" >/dev/null
+              if jq -e '.has_docs' "$release" >/dev/null; then
+                echo "SecretSpec $version and its docs are already published on Hex."
+              else
+                mix hex.publish docs --yes
+              fi
+              ;;
+            *)
+              echo "Could not check the existing Hex release (HTTP $status)." >&2
+              exit 1
+              ;;
+          esac

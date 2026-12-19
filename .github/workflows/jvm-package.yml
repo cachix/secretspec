@@ -434,6 +434,16 @@ jobs:
           pattern: secretspec-jvm-*.jar
           path: artifacts
           skip-decompress: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "11"
+          set-default: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          set-default: true
       - name: Setup GPG Key
         shell: bash
         env:

@@ -12,7 +12,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.21.1"
+version = "0.22.0"
 edition = "2024"
 
 [workspace.dependencies]
@@ -44,6 +44,7 @@ tempfile = "3.20"
 same-file = "1.0"
 http = "1.0"
 url = "2.5.9"
+idna = "1.1.0"
 percent-encoding = "2.3"
 wait-timeout = "0.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
@@ -67,10 +68,10 @@ aws-sdk-ssm = { version = "1", default-features = false, features = ["default-ht
 azure_core = "1.0.0"
 azure_identity = "1.0.0"
 azure_security_keyvault_secrets = "1.0.1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread"] }
-secretspec = { version = "0.21.1", path = "./secretspec" }
-secretspec-core = { package = "secretspec", version = "0.21.1", path = "./secretspec" }
+secretspec = { version = "0.22.0", path = "./secretspec" }
+secretspec-core = { package = "secretspec", version = "0.22.0", path = "./secretspec" }
 rand = "0.10"
 # rPGP 0.20's public generation API uses Rand 0.8's traits. Keep the older
 # version under an explicit alias until rPGP moves to the current Rand API.
@@ -95,7 +96,7 @@ json-patch = "4.2.0"
 async-trait = "0.1"
 futures-util = "0.3"
 tokio-util = { version = "0.7", features = ["rt"] }
-secretspec-ipc = { version = "0.21.1", path = "./secretspec-ipc" }
+secretspec-ipc = { version = "0.22.0", path = "./secretspec-ipc" }
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 x509-parser = { version = "0.18", features = ["verify-aws"] }

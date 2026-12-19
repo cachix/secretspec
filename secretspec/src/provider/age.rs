@@ -296,7 +296,12 @@ fn parse_dotenv(plaintext: &[u8]) -> Result<HashMap<String, String>> {
         .sequence(dotenv::EnvSequence::InputOnly)
         .load()
         .map(|vars| vars.into_iter().collect())
-        .map_err(|e| provider_err(format!("Failed to parse decrypted content: {e}")))
+        .map_err(|e| {
+            provider_err(format!(
+                "Failed to parse decrypted content: {}",
+                SecretSpecError::from(e)
+            ))
+        })
 }
 
 /// Reads a roster file into recipients, skipping comments and blank lines

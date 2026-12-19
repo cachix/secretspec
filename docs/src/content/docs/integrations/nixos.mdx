@@ -5,7 +5,7 @@ description: Provision secrets for NixOS, Home Manager, and nix-darwin from Secr
 
 import VersionCompatibility from '@cachix/site-kit/ui/VersionCompatibility.astro';
 
-<VersionCompatibility version="0.22" />
+<VersionCompatibility version="0.23" />
 
 The Nix integration modules resolve declared secrets **on the target**. NixOS
 and nix-darwin write an atomic runtime generation under `/run/secretspec`;
@@ -248,7 +248,7 @@ before prompting, so no secret is part of the command line or shell history.
 `--with-key=auto` prefers TPM2 and falls back to systemd's host credential key.
 Re-run with `--force` to rotate a linked credential.
 
-The command is available in SecretSpec 0.22+. If the nixpkgs package is older,
+The command is available in SecretSpec 0.23+. If the nixpkgs package is older,
 run the same binary version that the configuration pins.
 
 If a provider needs its first value created before the first switch (for

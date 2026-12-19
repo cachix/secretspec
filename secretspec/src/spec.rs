@@ -84,6 +84,57 @@ impl Spec {
             .map(|profile| profile.secrets.keys().map(String::as_str))
     }
 
+    /// Scope names in sorted order, including scopes inherited through `extends`.
+    ///
+    /// Available starting with SecretSpec 0.23.
+    pub fn scopes(&self) -> impl ExactSizeIterator<Item = &str> {
+        sorted_names(self.config.scopes.iter().flat_map(HashMap::keys))
+    }
+
+    /// Members of a scope in declaration order, or `None` for an unknown scope.
+    ///
+    /// Scopes are global. This list includes every member, even if a particular
+    /// profile does not declare it.
+    ///
+    /// Available starting with SecretSpec 0.23.
+    pub fn scope_members(&self, scope: &str) -> Option<&[String]> {
+        Some(&self.config.scopes.as_ref()?.get(scope)?.secrets)
+    }
+
+    /// Sorted names declared directly in the root specification's `profile`.
+    ///
+    /// Returns `None` if the root has no such profile. A profile that only
+    /// inherits secrets has an empty iterator. Use [`Self::secrets`] to include
+    /// secrets inherited from `default` or through `extends`.
+    ///
+    /// Available starting with SecretSpec 0.23.
+    pub fn declared_secrets(&self, profile: &str) -> Option<impl ExactSizeIterator<Item = &str>> {
+        let profile = self.declarations().get_profile(profile)?;
+        Some(sorted_names(profile.secrets.keys()))
+    }
+
+    /// Inspect a secret declared directly in the root specification's `profile`.
+    ///
+    /// Returns `None` for missing or inherited-only declarations. Fields reflect
+    /// what the declaration explicitly sets, before inheritance and defaults.
+    ///
+    /// Available starting with SecretSpec 0.23.
+    pub fn declared_secret(&self, profile: &str, name: &str) -> Option<SecretDeclaration<'_>> {
+        let secret = self
+            .declarations()
+            .get_profile(profile)?
+            .secrets
+            .get(name)?;
+        Some(SecretDeclaration {
+            description: secret.description.as_deref(),
+            required: secret.required,
+        })
+    }
+
+    fn declarations(&self) -> &Config {
+        self.root_config.as_ref().unwrap_or(&self.config)
+    }
+
     /// Emit a JSON Schema for this specification's typed shape.
     ///
     /// `None` emits the union `SecretSpec`, which is safe for any profile.
@@ -156,8 +207,38 @@ impl Spec {
     ///
     /// Available starting with SecretSpec 0.20.
     pub fn to_toml(&self) -> Result<String> {
-        toml::to_string_pretty(self.root_config.as_ref().unwrap_or(&self.config))
+        toml::to_string_pretty(self.declarations())
             .map_err(|error| SecretSpecError::InvalidSpec(error.to_string()))
+    }
+}
+
+fn sorted_names<'a>(
+    names: impl Iterator<Item = &'a String>,
+) -> impl ExactSizeIterator<Item = &'a str> {
+    let mut names: Vec<_> = names.map(String::as_str).collect();
+    names.sort_unstable();
+    names.into_iter()
+}
+
+/// Metadata borrowed from a [`Spec::declared_secret`] lookup.
+///
+/// Available starting with SecretSpec 0.23.
+#[derive(Debug, Clone, Copy)]
+pub struct SecretDeclaration<'a> {
+    description: Option<&'a str>,
+    required: Option<bool>,
+}
+
+impl<'a> SecretDeclaration<'a> {
+    /// The local description, or `None` when inherited from `default`.
+    pub fn description(&self) -> Option<&'a str> {
+        self.description
+    }
+
+    /// The explicit `required` boolean, or `None` if omitted or set to a
+    /// presence group. Only `Some(false)` means explicitly optional.
+    pub fn required_setting(&self) -> Option<bool> {
+        self.required
     }
 }
 
@@ -855,7 +936,7 @@ impl Secret {
         self
     }
 
-    #[cfg(feature = "cli")]
+    #[cfg(any(feature = "cli", test))]
     pub(crate) fn into_config(self) -> ConfigSecret {
         self.config
     }

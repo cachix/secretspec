@@ -5,8 +5,6 @@ on:
     paths:
       - "secretspec-ex/**"
       - ".github/workflows/elixir-package.yml"
-  push:
-    tags: ["v**"]
   workflow_call:
     inputs:
       pre_release:
@@ -28,6 +26,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify the SDK version
+        if: inputs.pre_release || github.ref_type == 'tag'
+        run: |
+          bash scripts/sync-sdk-versions.sh
+          git diff --exit-code -- secretspec-ex/mix.exs
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "28"

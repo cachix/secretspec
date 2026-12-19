@@ -4,6 +4,20 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// Installs a Bash script using the interpreter available in the test environment.
+#[cfg(feature = "bw")]
+pub(crate) fn install_bash(path: &Path, script: &str) {
+    let output = Command::new("sh")
+        .args(["-c", "command -v bash"])
+        .output()
+        .expect("find bash on PATH");
+    assert!(output.status.success(), "bash is required for this fixture");
+    let interpreter = std::str::from_utf8(&output.stdout).expect("UTF-8 bash path");
+    let interpreter =
+        std::path::absolute(interpreter.trim_end_matches('\n')).expect("absolute bash path");
+    install(path, &format!("#!{}\n{script}", interpreter.display()));
+}
+
 /// Writes `script` to `path` and marks it owner-executable.
 ///
 /// libtest runs this crate's tests as threads of one process, and many of them

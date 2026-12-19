@@ -34,7 +34,10 @@ import           System.Process (callProcess, readProcess)
 
 main :: IO ()
 main = do
-  fixturesDir <- canonicalizePath ("." </> ".." </> "conformance" </> "fixtures")
+  let packagedFixtures = "test" </> "fixtures"
+  packaged <- doesDirectoryExist packagedFixtures
+  fixturesDir <- canonicalizePath $
+    if packaged then packagedFixtures else ".." </> "conformance" </> "fixtures"
   names <- listDirectory fixturesDir
   fixtures <- filterM doesDirectoryExist (map (fixturesDir </>) (sort names))
 

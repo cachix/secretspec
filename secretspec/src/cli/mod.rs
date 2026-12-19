@@ -22,8 +22,10 @@ use std::sync::{Arc, Mutex};
 mod claude;
 mod completion;
 mod config_show;
+mod credentials;
 mod docker;
 mod git;
+mod managed_file;
 mod nixos;
 
 use git::GitAction;
@@ -415,6 +417,21 @@ enum Commands {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Manage AWS credential_process credentials (0.23+)
+    Aws {
+        #[command(subcommand)]
+        action: credentials::AwsAction,
+    },
+    /// Manage Cargo registry credentials (0.23+)
+    Cargo {
+        #[command(subcommand)]
+        action: credentials::TokenAction<credentials::CargoIndex>,
+    },
+    /// Manage Terraform CLI host credentials (0.23+)
+    Terraform {
+        #[command(subcommand)]
+        action: credentials::TokenAction<credentials::TerraformHost>,
+    },
     /// Manage Docker registry credential integration (0.20+)
     Docker {
         #[command(subcommand)]
@@ -442,7 +459,7 @@ enum Commands {
         #[arg(long)]
         delete_source: bool,
     },
-    /// Provision NixOS secrets from a value-free plan (0.22+)
+    /// Provision NixOS secrets from a value-free plan (0.23+)
     Nixos {
         #[command(subcommand)]
         action: nixos::NixosAction,
@@ -1166,6 +1183,11 @@ pub fn main() -> Result<()> {
     let caller = caller_context(&cli)?;
 
     match cli.command {
+        Commands::Aws { action } => credentials::aws_action(action, typed, cli.reason, caller),
+        Commands::Cargo { action } => credentials::token_action(action, typed, cli.reason, caller),
+        Commands::Terraform { action } => {
+            credentials::token_action(action, typed, cli.reason, caller)
+        }
         Commands::Claude { action } => claude::run(action, &cli.file, &cli.reason, &caller, typed),
         Commands::Docker { action } => docker::run(action, &cli.file, &cli.reason, &caller, typed),
         // Initialize a new secretspec.toml configuration file

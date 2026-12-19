@@ -4606,7 +4606,7 @@ mod tests {
                 env!("CARGO_MANIFEST_DIR"),
                 "/tests/fixtures/bw-shim.sh"
             ));
-            crate::fake_executable::install(&dir.join("bw"), script);
+            crate::fake_executable::install_bash(&dir.join("bw"), script);
             FakeBw { dir }
         }
 

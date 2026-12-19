@@ -1,7 +1,9 @@
 #![cfg(all(unix, feature = "bw", feature = "cli"))]
 
+#[path = "../src/fake_executable.rs"]
+mod fake_executable;
+
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -9,8 +11,7 @@ use std::time::{Duration, Instant};
 
 fn project(directory: &Path, credentials: bool) {
     let shim = directory.join("bw");
-    fs::write(&shim, include_str!("fixtures/bw-shim.sh")).unwrap();
-    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+    fake_executable::install_bash(&shim, include_str!("fixtures/bw-shim.sh"));
     fs::write(directory.join("expected-session"), "stored-session").unwrap();
     fs::write(
         directory.join(".env.credentials"),

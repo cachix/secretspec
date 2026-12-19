@@ -32,20 +32,21 @@ impl FileLease {
         let configured = std::env::var_os("SECRETSPEC_BIN")
             .filter(|path| !path.is_empty())
             .map(PathBuf::from);
-        let sibling = std::env::current_exe()
-            .ok()
-            .map(|path| {
-                // Cargo places test executables in `deps`, beside the directory
-                // containing the matching CLI built by `cargo test`.
-                if cfg!(debug_assertions)
-                    && path.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new("deps"))
-                {
-                    path.parent().unwrap().parent().unwrap().join("secretspec")
-                } else {
-                    path.with_file_name("secretspec")
-                }
-            })
-            .filter(|path| path.is_file());
+        let sibling = std::env::current_exe().ok().and_then(|path| {
+            let sibling = path.with_file_name("secretspec");
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+
+            // Cargo places its test executables under `deps` in both
+            // debug and release profiles. The CLI is one directory up.
+            let directory = path.parent()?;
+            if directory.file_name()? != "deps" {
+                return None;
+            }
+            let cargo_binary = directory.with_file_name("secretspec");
+            cargo_binary.is_file().then_some(cargo_binary)
+        });
         let lease = ::file_lease::FileLease::new(owner).with_helper_executable(
             configured
                 .or(sibling)
@@ -162,9 +163,12 @@ impl FileStorage {
             // so they never briefly inherit a permissive ACL. Reuse one directory
             // so persisted paths leave nothing behind once callers remove them.
             #[cfg(windows)]
-            let root = match &self.directory {
-                Some(_) => root,
-                None => private_windows_directory(&root)?,
+            let (root, _guard) = match &self.directory {
+                Some(_) => (root, None),
+                None => {
+                    let (directory, guard) = private_windows_directory(&root)?;
+                    (directory, Some(guard))
+                }
             };
             let directory = self.directory.clone();
             let mut file = tempfile::Builder::new()
@@ -232,16 +236,31 @@ impl FileStorage {
 /// Refuses links and directories owned or writable by other principals, then
 /// resets the ACL so only the current user, SYSTEM, and Administrators can read.
 #[cfg(windows)]
-fn private_windows_directory(root: &Path) -> io::Result<PathBuf> {
-    use crate::windows_security::{AclObjectKind, make_path_private, path_acl_is_trusted};
+fn private_windows_directory(root: &Path) -> io::Result<(PathBuf, std::fs::File)> {
+    use crate::windows_security::{
+        AclObjectKind, create_private_directory, make_path_private, path_acl_is_trusted,
+    };
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+
     let directory = root.join("secretspec-files");
-    match std::fs::create_dir(&directory) {
+    match create_private_directory(&directory) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
-    let metadata = std::fs::symlink_metadata(&directory)?;
-    if metadata.file_type().is_symlink()
+    // Hold the checked directory open without delete sharing until the secret
+    // file has been written, keeping it from being replaced in the meantime.
+    let guard = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&directory)?;
+    let metadata = guard.metadata()?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
         || !metadata.is_dir()
         || !path_acl_is_trusted(&directory, AclObjectKind::Directory, false)?
     {
@@ -251,7 +270,7 @@ fn private_windows_directory(root: &Path) -> io::Result<PathBuf> {
         ));
     }
     make_path_private(&directory)?;
-    Ok(directory)
+    Ok((directory, guard))
 }
 
 /// A private storage directory that never recursively removes replacement files.

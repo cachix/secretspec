@@ -1433,7 +1433,7 @@ for binary output.
 | `uuid` | UUID v4 (36 chars) | none |
 | `command` | stdout of command; exact bytes in 0.21+ | `command` (string, required) |
 | `rsa_private_key` | 2048-bit RSA private key (PKCS1 PEM) | `bits` (int) |
-| `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP transferable secret key | `user_id` (required), `algorithm` (`"mldsa65-ed25519"`, `"mldsa87-ed448"`, `"ed25519"`, or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
+| `openpgp_private_key` (0.21+) | ASCII-armored OpenPGP transferable secret key (v6 by default in 0.23+, v4 before) | `user_id` (required), `algorithm` (`"mldsa65-ed25519"`, `"mldsa87-ed448"` (both 0.23+), `"ed25519"`, or `"rsa"`), `bits` (RSA only), `capabilities` (`["sign"]`, `["encrypt"]`, or both) |
 | `ssh_private_key` (0.21+) | Unencrypted OpenSSH Ed25519 private key | `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `comment` (string) |
 | `wireguard_private_key` (0.22+) | Base64-encoded WireGuard private key | none |
 | `jwk_private_key` (0.22+) | Ed25519 private signing JWK | `algorithm` (`"ed25519"`, `"p256"`, or `"rsa"`), `bits` (RSA only), `kid` (string) |
@@ -1454,7 +1454,14 @@ v4 key with RSA for the primary key and all requested subkeys. RSA defaults to
 3072 bits; `bits` accepts 2048 through 8192 and is invalid with every other
 algorithm.
 
-:::caution[Classical OpenPGP keys]
+:::caution[Before generating or rotating OpenPGP keys]
+If you omit `algorithm`, the default key with both capabilities in SecretSpec
+0.23+ takes about 30 KB in ASCII armor. It exceeds the limits of both
+[Windows Credential Manager](/providers/keyring/) and
+[AWS Parameter Store](/providers/awsps/), even on the advanced tier.
+Choose a provider with room for the key, such as [AWS Secrets Manager](/providers/awssm/),
+or set `algorithm = "ed25519"` to keep the 0.22 default.
+
 SecretSpec prints a warning when it generates `ed25519` or `rsa` keys. Use them
 only where post-quantum keys are unsupported, such as with GnuPG, which cannot
 read v6 keys.

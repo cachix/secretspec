@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cargo registries, AWS profiles and Terraform CLI hosts can now retrieve
+  credentials from your default SecretSpec provider without a project manifest.
+  Use `secretspec cargo configure`, `secretspec aws configure` or
+  `secretspec terraform configure` to register each integration. Rerun configure
+  to refresh managed AWS and Terraform registrations after moving the binaries.
+- Rust SDK users can list scopes and their members and inspect a profile's
+  local secret descriptions and explicit `required` settings without resolving values.
 - `openpgp_private_key` generates `mldsa65-ed25519` and `mldsa87-ed448` keys.
 
 ### Changed
@@ -17,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default instead of v4 Ed25519 keys. GnuPG cannot yet read v6 keys, so set
   `algorithm = "ed25519"` for keys used with GnuPG. Generating a classical
   `ed25519` or `rsa` key prints a warning.
+  The default key with both capabilities exceeds the Windows keyring and
+  AWS Parameter Store limits. Choose a provider with more space before rotation.
 
 ### Fixed
 

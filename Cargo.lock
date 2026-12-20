@@ -6305,6 +6305,7 @@ dependencies = [
  "google-cloud-gax",
  "google-cloud-secretmanager-v1",
  "http 1.4.0",
+ "idna",
  "inquire",
  "is_executable",
  "jiff",

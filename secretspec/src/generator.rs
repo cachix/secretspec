@@ -22,7 +22,7 @@ use pgp::composed::{
 };
 use pgp::crypto::{ecc_curve::ECCCurve, hash::HashAlgorithm, sym::SymmetricKeyAlgorithm};
 use pgp::types::{CompressionAlgorithm, KeyVersion};
-use rand::RngExt;
+use rand::{RngExt, SeedableRng};
 use rand_08::RngCore as _;
 use rand_08::rngs::OsRng as OsRng08;
 use rsa::RsaPrivateKey;
@@ -688,7 +688,12 @@ fn generate_ssh(config: &GenerateConfig) -> crate::Result<SecretBytes> {
         ));
     }
 
-    let mut rng = rand::rng();
+    // A forked SDK host can inherit the parent's thread-local RNG state.
+    let mut rng = rand::rngs::StdRng::try_from_rng(&mut rand::rngs::SysRng).map_err(|error| {
+        SecretSpecError::GenerationFailed(format!(
+            "operating-system randomness failed while generating SSH key: {error}"
+        ))
+    })?;
     let mut key = match algorithm {
         "mldsa44-ed25519" | "mldsa87-p384" | "ecdsa-p384" | "ed25519" => {
             if opts.is_some_and(|options| options.bits.is_some()) {

@@ -66,11 +66,16 @@ SecretSpec fixes this by separating secret **declaration** from secret **storage
 - **Composed Secrets (0.16+)**: Derive read-only values such as DSNs from declared secrets with strict, order-independent `${UPPERCASE_NAME}` references
 - **[Configuration Inheritance](https://secretspec.dev/concepts/inheritance/)**: Extend and override shared configurations using the `extends` feature
 - **[Audit Logging](https://secretspec.dev/concepts/audit/)**: Every secret access recorded locally (who, when, why, outcome) — on by default, secret values never logged
+- **[Cargo credential provider](https://secretspec.dev/integrations/cargo/)** (0.23+) stores registry tokens by index URL
+- **[AWS credential process](https://secretspec.dev/integrations/aws/)** (0.23+) supplies credentials to named AWS profiles
+- **[Terraform credentials helper](https://secretspec.dev/integrations/terraform/)** (0.23+) manages CLI tokens by service host
 - **[Docker credential helper](https://secretspec.dev/integrations/docker/)** (0.20+): Authenticate registry pulls and pushes through any SecretSpec provider
 - **[Git credential helper](https://secretspec.dev/integrations/git/)** (0.20+): Authenticate Git HTTPS and
   `git send-email` SMTP operations through any SecretSpec provider
 - **[Discovery](https://secretspec.dev/reference/cli#init)**: `secretspec init` to discover secrets from existing `.env` files
 - **[Claude Code credential integration](https://secretspec.dev/integrations/claude-code/)** (0.21+): Configure, store, and remove API or gateway credentials through Claude Code's native `apiKeyHelper`
+- **[Codex](https://secretspec.dev/integrations/codex/)** can retrieve an API key through SecretSpec in a dedicated Codex profile
+- **[Pi coding agent](https://secretspec.dev/integrations/pi/)** can run `secretspec get` to retrieve a provider's API key on demand
 
 ## Quick Start
 
@@ -138,6 +143,16 @@ $ secretspec run --profile production --provider dotenv -- npm start
 ```
 
 See the [Quick Start Guide](https://secretspec.dev/quick-start) for detailed instructions.
+
+## Coding agents
+
+Install the [official SecretSpec skill](https://secretspec.dev/skill.md) to help your agent declare secrets, integrate a [SecretSpec SDK](https://secretspec.dev/sdk/overview/), and diagnose missing secrets without printing their values.
+
+```sh
+npx skills add cachix/secretspec --skill secretspec
+```
+
+Agents can look up individual pages in [llms.txt](https://secretspec.dev/llms.txt) or read the [complete documentation](https://secretspec.dev/llms-full.txt) as Markdown.
 
 ## Installation
 

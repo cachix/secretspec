@@ -122,6 +122,39 @@ The Rust-first API complements `declare_secrets!`: `Spec` describes and
 resolves names dynamically, while the macro continues to generate statically
 typed fields from a manifest at compile time.
 
+### Inspect scopes and declarations
+
+<VersionCompatibility version="0.23" />
+
+Use `spec.scopes()` to list scope names in sorted order, including scopes
+from `extends`. `spec.scope_members(name)` returns the members in declaration
+order. Scopes are global, so a member may be absent from a particular profile.
+
+To find out which secrets a profile declares directly, use
+`spec.declared_secrets(profile)`. It lists names in sorted order and excludes
+secrets inherited from `default` or parent files. Use `spec.secrets(profile)`
+for the effective list, including inherited secrets.
+
+This example lists explicitly optional secrets declared in the production
+profile for the `api` scope. It runs without contacting providers.
+
+```rust
+for name in spec.scope_members("api").unwrap_or_default() {
+    let Some(secret) = spec.declared_secret("production", name) else {
+        continue;
+    };
+    if secret.required_setting() == Some(false) {
+        println!("{name}: {}", secret.description().unwrap_or("(inherited)"));
+    }
+}
+```
+
+`declared_secret` returns a borrowed `SecretDeclaration` for a local entry.
+Its `description()` returns `None` if the entry inherits its description.
+`required_setting()` returns `None` if the entry omits `required` or uses a
+presence group. A profile default of `required = false` leaves that result
+as `None`.
+
 ## Listing providers {/* #listing-providers-022 */}
 
 <VersionCompatibility version="0.22" />

@@ -1,0 +1,62 @@
+---
+title: Cargo credentials
+description: Store Cargo registry tokens through SecretSpec and use them from any checkout.
+---
+
+import VersionCompatibility from '@cachix/site-kit/ui/VersionCompatibility.astro';
+
+<VersionCompatibility version="0.23" />
+
+Cargo can retrieve registry tokens through the
+[Cargo credential provider protocol](https://doc.rust-lang.org/cargo/reference/credential-provider-protocol.html).
+Install `cargo-credential-secretspec` on your `PATH` alongside `secretspec`.
+Use `secretspec config init` to choose a writable, secure default provider first.
+The helper uses the user configuration and the `default` SecretSpec profile.
+It ignores local manifests, `SECRETSPEC_PROVIDER`, `SECRETSPEC_PROFILE` and
+`SECRETSPEC_SCOPE`.
+
+## Register and sign in
+
+<VersionCompatibility version="0.23" />
+
+```bash
+secretspec cargo configure
+secretspec cargo login
+```
+
+The hidden prompt stores a crates.io token. You can also pipe a token to
+`secretspec cargo login` or use Cargo's own `cargo login` with the helper.
+
+Registration adds `cargo-credential-secretspec` to
+`[registry].global-credential-providers` in `$CARGO_HOME/config.toml`
+(default `~/.cargo/config.toml`). Cargo's legacy `config` takes precedence
+if present. An existing list keeps its other providers. A new list contains
+only SecretSpec. Include `cargo:token` earlier in the list if you need Cargo's
+built-in token fallback. Check for registry-specific overrides before relying
+on the global setting.
+
+For a private registry, use its HTTP(S) index URL, including the `sparse+`
+prefix where applicable. Registry names can differ across checkouts.
+
+```bash
+secretspec cargo login --index-url sparse+https://registry.example.org/index/
+```
+
+The sparse and Git indexes for crates.io share a credential. Other indexes
+have separate records. Use public index URLs without credentials, queries or
+fragments. The index identifies the resource in the audit log.
+
+## Remove access
+
+<VersionCompatibility version="0.23" />
+
+```bash
+secretspec cargo logout --index-url sparse+https://registry.example.org/index/
+secretspec cargo logout
+secretspec cargo unconfigure
+```
+
+Logout deletes the selected token from the provider. Unconfigure removes the
+helper from Cargo's list and keeps stored tokens. Registration leaves existing
+tokens in Cargo's credentials file untouched. After verifying the new setup,
+review those entries separately and revoke obsolete tokens at the registry.

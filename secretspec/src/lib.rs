@@ -150,8 +150,8 @@ pub use secrets::Secrets;
 pub use secretspec_ipc::Revision;
 pub use spec::{
     Generation, JwkKeyAlgorithm, MnemonicAlgorithm, MnemonicLanguage, OpenPgpAlgorithm,
-    OpenPgpCapability, PasswordCharset, Profile, Secret, Spec, SpecBuilder, SshKeyAlgorithm,
-    X509Usage,
+    OpenPgpCapability, PasswordCharset, Profile, Secret, SecretDeclaration, Spec, SpecBuilder,
+    SshKeyAlgorithm, X509Usage,
 };
 pub use typed::Format;
 pub use validation::{ConstraintKind, ConstraintViolation, ValidatedSecrets, ValidationErrors};

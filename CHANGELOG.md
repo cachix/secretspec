@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Cargo registries, AWS profiles and Terraform CLI hosts can now retrieve
+  credentials from your default SecretSpec provider without a project manifest.
+  Use `secretspec cargo configure`, `secretspec aws configure` or
+  `secretspec terraform configure` to register each integration. Rerun configure
+  to refresh managed AWS and Terraform registrations after moving the binaries.
+- Rust SDK users can list scopes and their members and inspect a profile's
+  local secret descriptions and explicit `required` settings without resolving values.
+
 ### Changed
 
 - The age provider writes only to post-quantum recipients. Rosters can no
@@ -22,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   v2 stanzas, such as age-plugin-yubikey 0.6.0 or age-plugin-se 0.3.0.
 
 - `age_identity` generates a post-quantum X-Wing (ML-KEM-768 + X25519)
-  `AGE-SECRET-KEY-PQ-1...` identity instead of an X25519 one.
+  `AGE-SECRET-KEY-PQ-1...` identity instead of an X25519 one. Generation still works in Rust
+  builds without the `age` provider feature.
 
 ### Fixed
 

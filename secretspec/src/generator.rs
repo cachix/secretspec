@@ -463,19 +463,11 @@ fn generate_jwk(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     Ok(protect_generated_string(encoded))
 }
 
-#[cfg(feature = "age")]
 fn generate_age_identity() -> crate::Result<SecretBytes> {
     use age::secrecy::ExposeSecret;
     let identity = age::pq::Identity::generate().to_string();
     Ok(protect_generated_string(
         identity.expose_secret().to_owned(),
-    ))
-}
-
-#[cfg(not(feature = "age"))]
-fn generate_age_identity() -> crate::Result<SecretBytes> {
-    Err(SecretSpecError::GenerationFailed(
-        "`age_identity` needs SecretSpec built with the `age` feature".to_string(),
     ))
 }
 
@@ -1236,7 +1228,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "age")]
     #[test]
     fn test_generate_age_identity() {
         let first = generate("age_identity", &GenerateConfig::Bool(true)).unwrap();

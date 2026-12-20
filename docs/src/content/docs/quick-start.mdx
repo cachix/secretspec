@@ -244,6 +244,23 @@ $ secretspec check
 $ secretspec run -- npm start
 ```
 
+## Coding agents
+
+Install the [official SecretSpec skill](/skill.md) for your coding agent from
+your project directory.
+
+```sh
+npx skills add cachix/secretspec --skill secretspec
+```
+
+For example, ask your agent to replace a `DATABASE_URL` environment lookup
+with a [SecretSpec SDK](/sdk/overview/) call and pass the result directly to
+your database client. The skill also covers [audit reasons](/concepts/audit/)
+and checking for missing secrets without printing values.
+
+For agents that read Markdown directly, [llms.txt](/llms.txt) links to each page
+and [llms-full.txt](/llms-full.txt) contains the full documentation.
+
 ## Next Steps
 
 - Continue with the commands in [Basic Usage](/basic-usage/)

@@ -1404,7 +1404,7 @@ DEPLOY_KEY = { description = "Deployment SSH key", type = "ssh_private_key", gen
 # Private P-256 JSON Web Key (0.22+)
 JWT_JWK = { description = "JWT signing JWK", type = "jwk_private_key", generate = { algorithm = "p256", kid = "release-2026" } }
 
-# Hybrid post-quantum age identity (0.22+)
+# Hybrid post-quantum age identity (0.23+, X25519 in 0.22)
 BACKUP_IDENTITY = { description = "Backup encryption identity", type = "age_identity", generate = true }
 
 # Self-signed P-256 X.509 identity stored as a Base64 PKCS#12 archive (0.22+)

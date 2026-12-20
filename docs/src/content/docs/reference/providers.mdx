@@ -772,6 +772,12 @@ See the [EJSON provider guide](/providers/ejson/) for exact Google Cloud Secret 
 
 <VersionCompatibility version="0.17" />
 
+<VersionCompatibility version="0.23" kind="changed">
+  SecretSpec now reads native X-Wing identities without a plugin and requires
+  post-quantum recipients for writes. [Migrate existing files](/providers/age/#classic-keys)
+  before retiring your old identity.
+</VersionCompatibility>
+
 **URI**: `age://PATH[?identity=FILE][&recipients-file=FILE][&armor=false]` - Stores secrets in a single age-encrypted file committed alongside code
 
 ```text

@@ -30,7 +30,12 @@ current recipients.
 
 ## Quick start
 
-Use a hybrid post-quantum key from age v1.3 or later:
+<VersionCompatibility version="0.23" kind="changed">
+  SecretSpec reads native X-Wing identities and writes only to post-quantum recipients.
+  On 0.22, convert the identity with `age-plugin-pq` first and use the plugin identity file.
+</VersionCompatibility>
+
+Use a hybrid post-quantum key from age v1.3 or later.
 
 ```bash
 $ mkdir -p "$HOME/.config/age"
@@ -71,7 +76,7 @@ age1pq1...
 age1pq1...
 ```
 
-Because an age file does not record its recipients, every write re-encrypts to whatever `?recipients-file=` names at that moment. Keep that file complete and committed so a write never drops a reader. When the roster changes, run a write against each secret to re-encrypt it to the new set.
+Because an age file does not record its recipients, every write re-encrypts to whatever `?recipients-file=` names at that moment. Keep that file complete and committed so a write never drops a reader. When the roster changes, write one secret to re-encrypt the entire file for the new recipients.
 
 ### Plugins
 

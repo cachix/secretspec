@@ -2979,6 +2979,14 @@ fn with_ipc_audit_purpose<T>(purpose: IpcAuditPurpose, operation: impl FnOnce() 
     operation()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum SessionKind {
+    Ambient,
+    Resolver,
+    #[cfg(feature = "cli")]
+    CredentialHelper,
+}
+
 impl Secrets {
     /// Creates a new `Secrets` instance with the given configurations
     ///
@@ -3097,7 +3105,22 @@ impl Secrets {
         // A Spec already owns the exact compiled view produced by validation,
         // so file and Rust frontends both arrive here without recompiling.
         let (config, manifest) = spec.into_parts();
-        Self::from_compiled_spec(config, manifest, base_dir.into(), true)
+        Self::from_compiled_spec(config, manifest, base_dir.into(), SessionKind::Ambient)
+    }
+
+    /// The Terraform credentials protocol requires silent success, even on a
+    /// first write. Keep auditing enabled but suppress informational output.
+    #[cfg(feature = "cli")]
+    pub(crate) fn from_helper_spec(spec: Spec, base_dir: &Path) -> Result<Self> {
+        let (config, manifest) = spec.into_parts();
+        let mut secrets = Self::from_compiled_spec(
+            config,
+            manifest,
+            base_dir.to_owned(),
+            SessionKind::CredentialHelper,
+        )?;
+        secrets.silence_progress();
+        Ok(secrets)
     }
 
     /// Load an explicit path for a resolver session without consulting ambient
@@ -3110,7 +3133,7 @@ impl Secrets {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         let (config, manifest) = spec.into_parts();
-        Self::from_compiled_spec(config, manifest, config_dir, false)
+        Self::from_compiled_spec(config, manifest, config_dir, SessionKind::Resolver)
     }
 
     /// Parse an inline resolver manifest with inheritance rooted at `base_dir`.
@@ -3118,14 +3141,19 @@ impl Secrets {
     pub(crate) fn load_inline_ipc(source: &str, base_dir: &Path) -> Result<Self> {
         let config = Config::from_inline(source, base_dir)?;
         let manifest = config.validate_and_compile()?;
-        Self::from_compiled_spec(config, manifest, base_dir.to_path_buf(), false)
+        Self::from_compiled_spec(
+            config,
+            manifest,
+            base_dir.to_path_buf(),
+            SessionKind::Resolver,
+        )
     }
 
     fn from_compiled_spec(
         config: Config,
         manifest: CompiledSpec,
         config_dir: PathBuf,
-        use_ambient_session: bool,
+        session: SessionKind,
     ) -> Result<Self> {
         let global_config = GlobalConfig::load()?;
         // Auditing is a per-machine concern configured in the user-global config
@@ -3136,6 +3164,7 @@ impl Secrets {
                 .as_ref()
                 .and_then(|g| g.audit.clone())
                 .unwrap_or_default(),
+            matches!(session, SessionKind::Ambient | SessionKind::Resolver),
         )
         .map(Arc::new);
         let mut secrets = Self::from_config_parts(
@@ -3143,7 +3172,7 @@ impl Secrets {
             manifest,
             config_dir,
             global_config,
-            use_ambient_session,
+            session == SessionKind::Ambient,
         );
         secrets.audit = audit;
         Ok(secrets)
@@ -5911,13 +5940,15 @@ impl Secrets {
         encoded_typed_input: bool,
     ) -> Result<()> {
         let stored = self.store_secret_with_input(name, input, encoded_typed_input)?;
-        eprintln!(
-            "{} Secret '{}' saved to {} (profile: {})",
-            "✓".green(),
-            name,
-            stored.provider_name,
-            stored.profile
-        );
+        if self.progress {
+            eprintln!(
+                "{} Secret '{}' saved to {} (profile: {})",
+                "✓".green(),
+                name,
+                stored.provider_name,
+                stored.profile
+            );
+        }
         Ok(())
     }
 

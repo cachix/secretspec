@@ -43,6 +43,7 @@ use super::{Address, ProviderUrl};
 #[cfg(test)]
 use super::{Provider, SyncProviderAdapter};
 use crate::SecretBytes;
+use crate::warning::warn_once;
 use crate::{Result, SecretSpecError};
 use google_cloud_secretmanager_v1::client::SecretManagerService;
 use google_cloud_secretmanager_v1::model::{Replication, Secret, SecretPayload, replication};
@@ -460,9 +461,9 @@ impl GcsmProvider {
                 let Some(value) = Self::read_legacy_value(backend, &legacy_name).await? else {
                     return Err(naming_error);
                 };
-                UNREPRESENTABLE_NAME_WARNING.call_once(|| {
-                    eprintln!(
-                        "Warning: reading the SecretSpec 0.19 GCSM secret '{legacy_name}' because \
+                warn_once(&UNREPRESENTABLE_NAME_WARNING, || {
+                    format!(
+                        "reading the SecretSpec 0.19 GCSM secret '{legacy_name}' because \
                          the current naming convention cannot represent this address: \
                          {naming_error} Writes keep failing until the name changes. Further \
                          secrets with this problem are not reported again."
@@ -493,9 +494,9 @@ impl GcsmProvider {
             };
         };
 
-        LEGACY_FALLBACK_WARNING.call_once(|| {
-            eprintln!(
-                "Warning: reading the SecretSpec 0.19 GCSM secret '{legacy_name}' because \
+        warn_once(&LEGACY_FALLBACK_WARNING, || {
+            format!(
+                "reading the SecretSpec 0.19 GCSM secret '{legacy_name}' because \
                  '{secret_name}' did not yield a value. Run `secretspec set` for this secret to \
                  store it \
                  under the current name; the 0.19 secret is left in place either way. Further \

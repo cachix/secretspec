@@ -10,9 +10,10 @@ use crate::SecretBytes;
 use crate::SecretSpecError;
 use crate::config::{
     GenerateConfig, JWK_RSA_DEFAULT_BITS, JWK_RSA_MAX_BITS, JWK_RSA_MIN_BITS,
-    MNEMONIC_DEFAULT_WORDS, MNEMONIC_WORD_COUNTS, OPENPGP_RSA_DEFAULT_BITS, OPENPGP_RSA_MAX_BITS,
-    OPENPGP_RSA_MIN_BITS, PASSPHRASE_DEFAULT_WORDS, PASSPHRASE_MAX_WORDS, PASSPHRASE_MIN_WORDS,
-    SSH_RSA_DEFAULT_BITS, SSH_RSA_MAX_BITS, SSH_RSA_MIN_BITS,
+    MNEMONIC_DEFAULT_WORDS, MNEMONIC_WORD_COUNTS, OPENPGP_DEFAULT_ALGORITHM,
+    OPENPGP_RSA_DEFAULT_BITS, OPENPGP_RSA_MAX_BITS, OPENPGP_RSA_MIN_BITS, PASSPHRASE_DEFAULT_WORDS,
+    PASSPHRASE_MAX_WORDS, PASSPHRASE_MIN_WORDS, SSH_RSA_DEFAULT_BITS, SSH_RSA_MAX_BITS,
+    SSH_RSA_MIN_BITS,
 };
 use bip39::{Language, Mnemonic};
 use data_encoding::{BASE64, BASE64URL_NOPAD, HEXLOWER};
@@ -20,7 +21,9 @@ use p256::elliptic_curve::sec1::ToEncodedPoint;
 use pgp::composed::{
     ArmorOptions, EncryptionCaps, KeyType, SecretKeyParamsBuilder, SubkeyParamsBuilder,
 };
-use pgp::crypto::{ecc_curve::ECCCurve, hash::HashAlgorithm, sym::SymmetricKeyAlgorithm};
+use pgp::crypto::{
+    aead::AeadAlgorithm, ecc_curve::ECCCurve, hash::HashAlgorithm, sym::SymmetricKeyAlgorithm,
+};
 use pgp::types::{CompressionAlgorithm, KeyVersion};
 use rand::RngExt;
 use rand_08::RngCore as _;
@@ -478,11 +481,25 @@ fn generate_age_identity() -> crate::Result<SecretBytes> {
     Ok(protect_generated_string(encoded))
 }
 
-/// Generates a broadly interoperable OpenPGP v4 transferable secret key.
+/// Names the classical algorithm an OpenPGP generation config selects, if any
+pub(crate) fn classical_openpgp_algorithm(config: &GenerateConfig) -> Option<&'static str> {
+    let algorithm = match config {
+        GenerateConfig::Bool(_) => None,
+        GenerateConfig::Options(opts) => opts.algorithm.as_deref(),
+    };
+    match algorithm.unwrap_or(OPENPGP_DEFAULT_ALGORITHM) {
+        "ed25519" => Some("Ed25519"),
+        "rsa" => Some("RSA"),
+        _ => None,
+    }
+}
+
+/// Generates an OpenPGP transferable secret key whose primary key only
+/// certifies, with requested signing and encryption capabilities on separate
+/// subkeys so routine operations do not use the primary key.
 ///
-/// The certification-only primary key is Ed25519. Requested signing and
-/// encryption capabilities are placed on separate Ed25519 and Curve25519
-/// subkeys, respectively, so routine operations do not use the primary key.
+/// The default is a v6 key with ML-DSA-65 + Ed25519 signing and ML-KEM-768 +
+/// X25519 encryption. `ed25519` and `rsa` generate classical v4 keys.
 fn generate_openpgp(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     let opts = match config {
         GenerateConfig::Options(opts) => opts,
@@ -510,40 +527,60 @@ fn generate_openpgp(config: &GenerateConfig) -> crate::Result<SecretBytes> {
         ));
     }
 
-    let (primary_key_type, signing_key_type, encryption_key_type) =
-        match opts.algorithm.as_deref().unwrap_or("ed25519") {
-            "ed25519" => {
-                if opts.bits.is_some() {
-                    return Err(SecretSpecError::GenerationFailed(
-                        "generate.bits is only valid when generate.algorithm = \"rsa\"".to_string(),
-                    ));
-                }
-                (
-                    KeyType::Ed25519Legacy,
-                    KeyType::Ed25519Legacy,
-                    KeyType::ECDH(ECCCurve::Curve25519Legacy),
+    let algorithm = opts
+        .algorithm
+        .as_deref()
+        .unwrap_or(OPENPGP_DEFAULT_ALGORITHM);
+    if algorithm != "rsa" && opts.bits.is_some() {
+        return Err(SecretSpecError::GenerationFailed(
+            "generate.bits is only valid when generate.algorithm = \"rsa\"".to_string(),
+        ));
+    }
+    let (version, primary_key_type, signing_key_type, encryption_key_type) = match algorithm {
+        "mldsa65-ed25519" => (
+            KeyVersion::V6,
+            KeyType::MlDsa65Ed25519,
+            KeyType::MlDsa65Ed25519,
+            KeyType::MlKem768X25519,
+        ),
+        "mldsa87-ed448" => (
+            KeyVersion::V6,
+            KeyType::MlDsa87Ed448,
+            KeyType::MlDsa87Ed448,
+            KeyType::MlKem1024X448,
+        ),
+        "ed25519" => (
+            KeyVersion::V4,
+            KeyType::Ed25519Legacy,
+            KeyType::Ed25519Legacy,
+            KeyType::ECDH(ECCCurve::Curve25519Legacy),
+        ),
+        "rsa" => {
+            let bits = opts.bits.unwrap_or(OPENPGP_RSA_DEFAULT_BITS);
+            if !(OPENPGP_RSA_MIN_BITS..=OPENPGP_RSA_MAX_BITS).contains(&bits) {
+                return Err(SecretSpecError::GenerationFailed(
+                    "OpenPGP RSA generate.bits must be between 2048 and 8192".to_string(),
+                ));
+            }
+            let bits = u32::try_from(bits).map_err(|_| {
+                SecretSpecError::GenerationFailed(
+                    "OpenPGP RSA generate.bits is too large".to_string(),
                 )
-            }
-            "rsa" => {
-                let bits = opts.bits.unwrap_or(OPENPGP_RSA_DEFAULT_BITS);
-                if !(OPENPGP_RSA_MIN_BITS..=OPENPGP_RSA_MAX_BITS).contains(&bits) {
-                    return Err(SecretSpecError::GenerationFailed(
-                        "OpenPGP RSA generate.bits must be between 2048 and 8192".to_string(),
-                    ));
-                }
-                let bits = u32::try_from(bits).map_err(|_| {
-                    SecretSpecError::GenerationFailed(
-                        "OpenPGP RSA generate.bits is too large".to_string(),
-                    )
-                })?;
-                (KeyType::Rsa(bits), KeyType::Rsa(bits), KeyType::Rsa(bits))
-            }
-            algorithm => {
-                return Err(SecretSpecError::GenerationFailed(format!(
-                    "unknown OpenPGP algorithm '{algorithm}'; expected `ed25519` or `rsa`"
-                )));
-            }
-        };
+            })?;
+            (
+                KeyVersion::V4,
+                KeyType::Rsa(bits),
+                KeyType::Rsa(bits),
+                KeyType::Rsa(bits),
+            )
+        }
+        algorithm => {
+            return Err(SecretSpecError::GenerationFailed(format!(
+                "unknown OpenPGP algorithm '{algorithm}'; expected `mldsa65-ed25519`, \
+                 `mldsa87-ed448`, `ed25519`, or `rsa`"
+            )));
+        }
+    };
 
     let (sign, encrypt) = match opts.capabilities.as_deref() {
         None => (true, true),
@@ -580,7 +617,7 @@ fn generate_openpgp(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     if sign {
         subkeys.push(
             SubkeyParamsBuilder::default()
-                .version(KeyVersion::V4)
+                .version(version)
                 .key_type(signing_key_type)
                 .can_sign(true)
                 .build()
@@ -594,7 +631,7 @@ fn generate_openpgp(config: &GenerateConfig) -> crate::Result<SecretBytes> {
     if encrypt {
         subkeys.push(
             SubkeyParamsBuilder::default()
-                .version(KeyVersion::V4)
+                .version(version)
                 .key_type(encryption_key_type)
                 .can_encrypt(EncryptionCaps::All)
                 .build()
@@ -608,7 +645,7 @@ fn generate_openpgp(config: &GenerateConfig) -> crate::Result<SecretBytes> {
 
     let mut builder = SecretKeyParamsBuilder::default();
     builder
-        .version(KeyVersion::V4)
+        .version(version)
         .key_type(primary_key_type)
         .can_certify(true)
         .can_sign(false)
@@ -623,6 +660,17 @@ fn generate_openpgp(config: &GenerateConfig) -> crate::Result<SecretBytes> {
             CompressionAlgorithm::Uncompressed,
         ])
         .subkeys(subkeys);
+
+    // RFC 9980 section 7.1 asks post-quantum certificates to prefer AES-256 with
+    // OCB, which requires SEIPDv2
+    if version == KeyVersion::V6 {
+        builder
+            .feature_seipd_v2(true)
+            .preferred_aead_algorithms(smallvec![(
+                SymmetricKeyAlgorithm::AES256,
+                AeadAlgorithm::Ocb
+            )]);
+    }
 
     let key = builder
         .build()
@@ -1291,21 +1339,44 @@ mod tests {
         key
     }
 
+    fn subkey_algorithms(key: &SignedSecretKey) -> Vec<PublicKeyAlgorithm> {
+        key.secret_subkeys
+            .iter()
+            .map(|subkey| subkey.algorithm())
+            .collect()
+    }
+
     #[test]
     fn test_generate_openpgp_default_profile() {
         let key = parse_openpgp(&openpgp_config(None, None, None));
-        assert_eq!(key.primary_key.algorithm(), PublicKeyAlgorithm::EdDSALegacy);
-        assert_eq!(key.primary_key.version(), KeyVersion::V4);
-        assert_eq!(key.secret_subkeys.len(), 2);
-        let algorithms = key
-            .secret_subkeys
-            .iter()
-            .map(|subkey| subkey.algorithm())
-            .collect::<Vec<_>>();
         assert_eq!(
-            algorithms,
-            vec![PublicKeyAlgorithm::EdDSALegacy, PublicKeyAlgorithm::ECDH]
+            key.primary_key.algorithm(),
+            PublicKeyAlgorithm::MlDsa65Ed25519
         );
+        assert_eq!(key.primary_key.version(), KeyVersion::V6);
+        assert_eq!(
+            subkey_algorithms(&key),
+            vec![
+                PublicKeyAlgorithm::MlDsa65Ed25519,
+                PublicKeyAlgorithm::MlKem768X25519
+            ]
+        );
+
+        let signatures = key.details.direct_signatures.iter().chain(
+            key.details
+                .users
+                .iter()
+                .flat_map(|user| user.signatures.iter()),
+        );
+        assert!(signatures.clone().any(|signature| {
+            signature
+                .features()
+                .is_some_and(|features| features.seipd_v2())
+        }));
+        assert!(signatures.into_iter().any(|signature| {
+            signature.preferred_aead_algs().first()
+                == Some(&(SymmetricKeyAlgorithm::AES256, AeadAlgorithm::Ocb))
+        }));
 
         let public = key.to_public_key();
         public.verify_bindings().unwrap();
@@ -1316,19 +1387,45 @@ mod tests {
     }
 
     #[test]
+    fn test_generate_openpgp_mldsa87_ed448_profile() {
+        let key = parse_openpgp(&openpgp_config(Some("mldsa87-ed448"), None, None));
+        assert_eq!(
+            key.primary_key.algorithm(),
+            PublicKeyAlgorithm::MlDsa87Ed448
+        );
+        assert_eq!(key.primary_key.version(), KeyVersion::V6);
+        assert_eq!(
+            subkey_algorithms(&key),
+            vec![
+                PublicKeyAlgorithm::MlDsa87Ed448,
+                PublicKeyAlgorithm::MlKem1024X448
+            ]
+        );
+    }
+
+    #[test]
+    fn test_generate_openpgp_ed25519_profile() {
+        let key = parse_openpgp(&openpgp_config(Some("ed25519"), None, None));
+        assert_eq!(key.primary_key.algorithm(), PublicKeyAlgorithm::EdDSALegacy);
+        assert_eq!(key.primary_key.version(), KeyVersion::V4);
+        assert_eq!(
+            subkey_algorithms(&key),
+            vec![PublicKeyAlgorithm::EdDSALegacy, PublicKeyAlgorithm::ECDH]
+        );
+    }
+
+    #[test]
     fn test_generate_openpgp_capability_profiles() {
         let signing = parse_openpgp(&openpgp_config(None, None, Some(vec!["sign"])));
-        assert_eq!(signing.secret_subkeys.len(), 1);
         assert_eq!(
-            signing.secret_subkeys[0].algorithm(),
-            PublicKeyAlgorithm::EdDSALegacy
+            subkey_algorithms(&signing),
+            vec![PublicKeyAlgorithm::MlDsa65Ed25519]
         );
 
         let encryption = parse_openpgp(&openpgp_config(None, None, Some(vec!["encrypt"])));
-        assert_eq!(encryption.secret_subkeys.len(), 1);
         assert_eq!(
-            encryption.secret_subkeys[0].algorithm(),
-            PublicKeyAlgorithm::ECDH
+            subkey_algorithms(&encryption),
+            vec![PublicKeyAlgorithm::MlKem768X25519]
         );
     }
 
@@ -1351,6 +1448,7 @@ mod tests {
             openpgp_config(None, None, Some(vec!["sign", "sign"])),
             openpgp_config(Some("dsa"), None, None),
             openpgp_config(Some("ed25519"), Some(3072), None),
+            openpgp_config(Some("mldsa65-ed25519"), Some(3072), None),
             openpgp_config(Some("rsa"), Some(1024), None),
             openpgp_config(Some("rsa"), Some(16384), None),
         ] {

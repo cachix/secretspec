@@ -543,6 +543,12 @@ impl AsyncProvider for AsyncProviderAdapter {
 }
 
 impl super::ProviderBase for AsyncProviderAdapter {
+    fn set_progress_enabled(&mut self, enabled: bool) {
+        if let Some(provider) = Arc::get_mut(&mut self.inner) {
+            provider.set_progress_enabled(enabled);
+        }
+    }
+
     fn set_retry_policy(&mut self, _policy: super::RetryPolicy) {
         if let Some(provider) = Arc::get_mut(&mut self.inner) {
             provider.set_retry_policy(_policy);

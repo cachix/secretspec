@@ -112,6 +112,10 @@ impl PreflightGuard {
 }
 
 impl Provider for PreflightGuard {
+    fn set_progress_enabled(&mut self, enabled: bool) {
+        self.inner.set_progress_enabled(enabled);
+    }
+
     fn set_retry_policy(&mut self, policy: super::RetryPolicy) {
         self.policy = policy;
         self.inner.set_retry_policy(policy);

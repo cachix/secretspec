@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The age provider writes only to post-quantum recipients. Rosters can no
   longer list X25519, SSH, or P-256 tag recipients, and solo mode needs a
   post-quantum identity. X25519 and SSH identities still decrypt existing
-  files, with a warning that the file is encrypted to classical recipients.
+  files. The CLI warns when reading a classical file. Resolver sessions and
+  credential helpers omit this warning to keep the file path off stderr.
 
 - The age provider reads native `AGE-SECRET-KEY-PQ-1...` identities and
   `age1pq1...` recipients without `age-plugin-pq`.

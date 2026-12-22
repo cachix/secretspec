@@ -2736,7 +2736,7 @@ pub struct Secrets {
     /// Installed for CLI `set`, including with redirected streams; other callers
     /// only look up provider credentials without provisioning them.
     provider_credential_prompt: Option<ProviderCredentialPrompt>,
-    /// Whether generation and prompting may write their progress lines to
+    /// Whether providers, generation and prompting may write progress to
     /// stderr. False in resolver mode; see [`Secrets::silence_progress`].
     progress: bool,
     /// Whether a resolution may store a value it produced. False when an
@@ -3294,8 +3294,8 @@ impl Secrets {
         Ok(())
     }
 
-    /// Suppresses the progress lines that generation and prompting write to
-    /// stderr (0.21+).
+    /// Suppresses generation and prompt progress on stderr (0.21+) and
+    /// informational provider messages such as age migration warnings (0.23+).
     ///
     /// A CLI run wants them. A resolver does not: its stderr is captured by
     /// whatever launched it, which the wire protocol requires the host to treat
@@ -3813,6 +3813,7 @@ impl Secrets {
     }
 
     fn apply_provider_context(&self, provider: &mut dyn ProviderTrait, profile: Option<&str>) {
+        provider.set_progress_enabled(self.progress);
         provider.set_retry_policy(
             self.retry_policy
                 .or_else(|| {

@@ -86,7 +86,9 @@ SecretSpec reads `AGE-SECRET-KEY-PQ-1...` identities natively (0.23+) and also a
 
 ### Classic keys
 
-Since 0.23, SecretSpec requires post-quantum recipients for writes. X25519 and SSH identities can still decrypt existing files, with a warning. To migrate, generate a new identity with `age-keygen -pq` and put its public recipient and those of any other readers in a post-quantum roster. Keep the old identity configured and write one secret using `?recipients-file=` to re-encrypt the entire file. Switch to the new identity and verify that you can read the file before retiring the old key.
+Since 0.23, SecretSpec requires post-quantum recipients for writes. X25519 and SSH identities can still decrypt existing files. The CLI warns when reading a classical file. Resolver sessions and credential helpers omit this warning to keep the file path off stderr.
+
+To migrate, generate a new identity with `age-keygen -pq` and put its public recipient and those of any other readers in a post-quantum roster. Keep the old identity configured and write one secret using `?recipients-file=` to re-encrypt the entire file. Switch to the new identity and verify that you can read the file before retiring the old key.
 
 ## Provider credentials
 

@@ -207,6 +207,7 @@ impl TryFrom<&ProviderUrl> for AgeConfig {
 pub struct AgeProvider {
     config: AgeConfig,
     credentials: ProviderCredentials,
+    progress: bool,
 }
 
 crate::register_provider! {
@@ -220,6 +221,7 @@ impl AgeProvider {
         Self {
             config,
             credentials: ProviderCredentials::new(),
+            progress: true,
         }
     }
 
@@ -286,7 +288,7 @@ impl AgeProvider {
         let classic = CLASSIC_STANZA_TAGS
             .iter()
             .any(|tag| decryptor.has_recipient_stanza_tag(tag) == Some(true));
-        if classic {
+        if self.progress && classic {
             warn_once(&CLASSIC_FILE_WARNING, || {
                 format!(
                     "{} could be decrypted by a future quantum computer, see \
@@ -445,6 +447,10 @@ fn classic_recipient_kind(s: &str) -> Option<&'static str> {
 }
 
 impl Provider for AgeProvider {
+    fn set_progress_enabled(&mut self, enabled: bool) {
+        self.progress = enabled;
+    }
+
     /// Convention names map straight to the key inside the encrypted blob
     fn convention_address(
         &self,
@@ -572,22 +578,11 @@ mod tests {
     use url::Url;
 
     // Throwaway classical identities and files encrypted to them
-    const TEST_CLASSIC_IDENTITY: &str = concat!(
-        "# public key: age1rcq2v5ckqn2r538m8qxz0xhx2am83zhxr60yfvmlsugkt6tygpcss829at\n",
-        "AGE-SECRET-KEY-15SFU79V44S2N3G4HKMG578KN5VXWM4GNLZUWVLY2Z8ENUPUCNWXQPQ5X33\n",
-    );
+    const TEST_CLASSIC_IDENTITY: &str = include_str!("../fixtures/age-classic-identity.txt");
     const TEST_CLASSIC_RECIPIENT: &str =
         "age1rcq2v5ckqn2r538m8qxz0xhx2am83zhxr60yfvmlsugkt6tygpcss829at";
     // `API_KEY=classic`, encrypted to TEST_CLASSIC_RECIPIENT
-    const TEST_CLASSIC_FILE: &str = "\
------BEGIN AGE ENCRYPTED FILE-----
-YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBtYXFrQjVOYS90S25qbVRr
-MmJsNmZIbWJ3UUNpMmtCNjdQT3ZQTlBDQUU0CndzSEYwY3IyMGZEdmRnbE9JNFda
-TlJ6dzFmalNqOTJQK0ZRU1RGdHA1eW8KLS0tIGR3SmY4ZjFuTjR6NG05cEFidnBC
-NWZhQ3dkTUhBSmtZL080M25nMDI0R1EKLnZshXzhZLozwg/s2kP5Pw7H0VqV+BNn
-L5ErOw3+zEqFB7YSECaRyIUlmCwLPHC5
------END AGE ENCRYPTED FILE-----
-";
+    const TEST_CLASSIC_FILE: &str = include_str!("../fixtures/age-classic.age");
     // `API_KEY=classic`, encrypted to TEST_SSH_RECIPIENT
     const TEST_SSH_FILE: &str = "\
 -----BEGIN AGE ENCRYPTED FILE-----

@@ -49,6 +49,10 @@ impl<P: AsyncProvider> SyncProviderAdapter<P> {
 }
 
 impl<P: AsyncProvider> Provider for SyncProviderAdapter<P> {
+    fn set_progress_enabled(&mut self, enabled: bool) {
+        super::ProviderBase::set_progress_enabled(&mut self.inner, enabled);
+    }
+
     fn set_retry_policy(&mut self, _policy: super::RetryPolicy) {
         super::ProviderBase::set_retry_policy(&mut self.inner, _policy)
     }

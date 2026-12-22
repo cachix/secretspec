@@ -5,7 +5,7 @@ description: Store each secret as one row in a local SQLite database file, with 
 
 import VersionCompatibility from '@cachix/site-kit/ui/VersionCompatibility.astro';
 
-<VersionCompatibility version="0.22" />
+<VersionCompatibility version="0.23" />
 
 The [SQLite](https://sqlite.org/) provider stores one row per secret in a
 local database file. It needs no external service or credential: the file's
@@ -17,12 +17,12 @@ service user behind a privilege boundary.
 
 | | |
 | --- | --- |
-| Provider | `sqlite` (0.22+) |
+| Provider | `sqlite` (0.23+) |
 | URI | `sqlite:PATH[?history=true]` |
 | Access | Read, write, delete, and batch reads |
 | Best for | A self-contained local store with optional audit history |
 | Authentication | Filesystem permissions |
-| Build feature | `sqlite` (on by default, 0.22+) |
+| Build feature | `sqlite` (on by default, 0.23+) |
 | Storage | Table `secrets`, row key `{project}/{profile}/{key}` |
 
 ## Quick start
@@ -145,9 +145,9 @@ DATABASE_PASSWORD = {
 `field`, `vault`, `section`, and `version` have no SQLite equivalent and are
 rejected.
 
-## History {/* #history-022 */}
+## History {/* #history-023 */}
 
-<VersionCompatibility version="0.22" />
+<VersionCompatibility version="0.23" />
 
 History is off by default. Appending `?history=true` to the URI makes every
 `set` and every effective `delete` also append one entry to a ledger inside
@@ -180,9 +180,9 @@ written to in the wrong shape.
 A `?history=true` alias and a plain alias naming the same file address the
 same rows: history changes what a write records, not where the value lives.
 
-## Verifying the ledger {/* #verifying-the-ledger-022 */}
+## Verifying the ledger {/* #verifying-the-ledger-023 */}
 
-<VersionCompatibility version="0.22" />
+<VersionCompatibility version="0.23" />
 
 The chain is only evidence if you can check it, so `secretspec verify-history`
 reads a history database and confirms it, without writing to it:
@@ -201,7 +201,7 @@ this build understands. The first break is reported with its sequence and a
 machine-readable reason — `missing_entry`, `previous_hash_mismatch`,
 `entry_hash_mismatch`, `head_mismatch`, or `schema_version_mismatch` — and the
 command exits non-zero. It never repairs anything. `--json` prints the same
-report for scripts; see [the CLI reference](/reference/cli/#verify-history-022).
+report for scripts; see [the CLI reference](/reference/cli/#verify-history-023).
 
 A plain `sqlite:PATH` store, or a database where history never recorded an
 entry, has no `entries` table and reports that the provider keeps no verifiable

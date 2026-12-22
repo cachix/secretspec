@@ -7,22 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- `secretspec verify-history` (0.22+) now finds the ledger it is asked to
-  audit: every provider the CLI builds is wrapped for retries (and preflight),
-  and those wrappers reported "keeps no verifiable history" for a store that
-  had recorded one. Writes through a `[providers]` alias and its verification
-  now agree.
-
-- Concurrent `set` calls on the sqlite provider (0.22+) no longer fail
-  intermittently with "database is locked": `set` now takes the write lock up
-  front (`BEGIN IMMEDIATE`) so a second writer waits out `busy_timeout`
-  instead of being refused. Databases whose `secrets.value` column was created
-  as `STRICT` `TEXT` by an older build keep working: values are written as
-  text there, and non-UTF-8 values fail with a clear error instead of a bare
-  constraint violation.
-
 ### Added
 
 - Cargo registries, AWS profiles and Terraform CLI hosts can now retrieve
@@ -34,6 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local secret descriptions and explicit `required` settings without resolving values.
 
 ### Fixed
+
+- `secretspec verify-history` (0.23+) now finds the ledger it is asked to
+  audit: every provider the CLI builds is wrapped for retries (and preflight),
+  and those wrappers reported "keeps no verifiable history" for a store that
+  had recorded one. Writes through a `[providers]` alias and its verification
+  now agree.
+
+- Concurrent `set` calls on the sqlite provider (0.23+) no longer fail
+  intermittently with "database is locked": `set` now takes the write lock up
+  front (`BEGIN IMMEDIATE`) so a second writer waits out `busy_timeout`
+  instead of being refused. Databases whose `secrets.value` column was created
+  as `STRICT` `TEXT` by an older build keep working: values are written as
+  text there, and non-UTF-8 values fail with a clear error instead of a bare
+  constraint violation.
 
 - The Haskell SDK locates `libsecretspec` through `pkg-config` by default.
   Pass `-f-use-pkg-config` when supplying library directories and linker flags manually.
@@ -61,7 +59,7 @@ SecretSpec 0.22 automatically redacts secrets from command output and improves c
 - Rust embedders can use `RedactionStream::end_region()` (0.22+) to reuse a
   redaction stream across text regions identified by their own parser.
 
-- `secretspec verify-history` (0.22+) makes the sqlite provider's opt-in
+- `secretspec verify-history` (0.23+) makes the sqlite provider's opt-in
   history ledger checkable: it walks the hash chain read-only and reports the
   first break, its sequence, and a machine-readable reason (`missing_entry`,
   `previous_hash_mismatch`, `entry_hash_mismatch`, `head_mismatch`,
@@ -163,7 +161,7 @@ SecretSpec 0.22 automatically redacts secrets from command output and improves c
   (`sqlite:./secrets.db`), protected by filesystem permissions alone, with
   read, write, delete, and batch reads. Appending `?history=true` turns on an
   opt-in, append-only, hash-chained history of every write inside the same
-  file; history is off by default (0.22+). Concurrent history-enabled opens
+  file; history is off by default (0.23+). Concurrent history-enabled opens
   serialize schema setup to avoid trigger creation races.
 
 - Provider reads now retry recognized transient failures with bounded exponential

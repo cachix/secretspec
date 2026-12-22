@@ -73,7 +73,7 @@ impl ProviderValue {
 
 /// The result of verifying a provider's append-only history ledger.
 ///
-/// Available starting with SecretSpec 0.22. A report always describes a
+/// Available starting with SecretSpec 0.23. A report always describes a
 /// ledger that was read: providers that keep no verifiable ledger answer
 /// [`Provider::verify_history`] with `None` instead. The report holds only
 /// what the ledger already records in the clear — sequences, hashes, and the
@@ -476,7 +476,7 @@ pub trait Provider: Send + Sync {
     }
 
     /// Verifies this provider's append-only history ledger, when it keeps one.
-    /// Available since SecretSpec 0.22.
+    /// Available since SecretSpec 0.23.
     ///
     /// `Ok(None)` means this provider keeps no verifiable ledger — a backend
     /// that has no history feature, or a store where history is off or has

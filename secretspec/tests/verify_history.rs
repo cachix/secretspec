@@ -1,6 +1,6 @@
 #![cfg(all(feature = "cli", feature = "sqlite"))]
 
-//! `secretspec verify-history` (0.22+) against the sqlite provider.
+//! `secretspec verify-history` (0.23+) against the sqlite provider.
 //!
 //! The failure reasons are covered by the provider's unit tests, which can open
 //! the ledger directly; these tests cover the command's two answers — "this

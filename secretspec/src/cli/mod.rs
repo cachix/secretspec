@@ -381,7 +381,7 @@ enum Commands {
         #[arg(long)]
         explain: bool,
     },
-    /// Verify a provider's append-only history ledger (0.22+).
+    /// Verify a provider's append-only history ledger (0.23+).
     ///
     /// Reads the ledger without writing: it checks that entries start at
     /// sequence 1 and are contiguous, that every entry hashes to its recorded
@@ -1878,7 +1878,7 @@ pub fn main() -> Result<()> {
                 .wrap_err("Failed to check secrets")?;
             Ok(())
         }
-        // Verify a provider's append-only history ledger, read-only (0.22+).
+        // Verify a provider's append-only history ledger, read-only (0.23+).
         Commands::VerifyHistory {
             provider,
             profile,
@@ -1981,7 +1981,7 @@ struct VerifyHistoryOutput {
     history: Option<crate::HistoryReport>,
 }
 
-/// `secretspec verify-history` (0.22+): a read-only audit of an append-only
+/// `secretspec verify-history` (0.23+): a read-only audit of an append-only
 /// ledger. Like every other provider-taking command it resolves the provider
 /// from `--provider`, then `SECRETSPEC_PROVIDER`, then the user-global default,
 /// so aliases and relative paths behave the way `check` and `set` do.

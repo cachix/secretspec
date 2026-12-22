@@ -236,7 +236,7 @@ metadata! {
 metadata! {
     SQLITE,
     name: "sqlite",
-    description: "Local SQLite database, optional history (0.22+)",
+    description: "Local SQLite database, optional history (0.23+)",
     schemes: ["sqlite"],
     examples: [
         "sqlite:./secrets.db",

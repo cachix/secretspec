@@ -1,4 +1,4 @@
-//! Local SQLite provider (0.22+).
+//! Local SQLite provider (0.23+).
 //!
 //! Stores each secret as one row in a local SQLite database. Convention
 //! addresses are isolated by project and profile at `{project}/{profile}/{key}`;

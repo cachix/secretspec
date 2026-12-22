@@ -306,6 +306,10 @@ impl RetryingProvider {
     }
 }
 impl Provider for RetryingProvider {
+    fn set_progress_enabled(&mut self, enabled: bool) {
+        self.inner.set_progress_enabled(enabled);
+    }
+
     fn set_retry_policy(&mut self, policy: RetryPolicy) {
         self.policy = policy;
         self.inner.set_retry_policy(policy);

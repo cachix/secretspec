@@ -70,6 +70,7 @@ mod spec;
 mod spec_edit;
 pub(crate) mod typed;
 mod validation;
+mod warning;
 /// Windows ACL helpers. Public only so the IPC conformance harness can build a
 /// directory the endpoint trust checks accept; not part of the stable API.
 #[cfg(windows)]

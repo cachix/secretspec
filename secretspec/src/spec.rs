@@ -1015,7 +1015,7 @@ pub enum Generation {
         /// Optional JWK `kid` metadata.
         kid: Option<String>,
     },
-    /// A native X25519 age identity (0.22+).
+    /// A native age identity (0.22+). Generates X-Wing in 0.23+ and X25519 in 0.22.
     AgeIdentity,
     /// A self-signed P-256 X.509 identity stored as PKCS#12 (0.22+).
     X509Identity {
@@ -1109,7 +1109,7 @@ impl Generation {
         }
     }
 
-    /// A native X25519 age identity (0.22+).
+    /// A native age identity (0.22+). Generates X-Wing in 0.23+ and X25519 in 0.22.
     pub fn age_identity() -> Self {
         Self::AgeIdentity
     }

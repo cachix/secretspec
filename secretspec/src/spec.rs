@@ -1088,10 +1088,11 @@ impl Generation {
         }
     }
 
-    /// An Ed25519 OpenSSH private key without an embedded comment (0.21+).
+    /// An OpenSSH private key without an embedded comment (0.21+).
+    /// Defaults to ML-DSA-44 + Ed25519 in 0.23+ and Ed25519 in earlier versions.
     pub fn ssh_private_key() -> Self {
         Self::SshPrivateKey {
-            algorithm: SshKeyAlgorithm::Ed25519,
+            algorithm: SshKeyAlgorithm::MlDsa44Ed25519,
             comment: None,
         }
     }
@@ -1340,7 +1341,13 @@ impl JwkKeyAlgorithm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SshKeyAlgorithm {
-    /// Ed25519, the default for new SSH keys.
+    /// Hybrid ML-DSA-44 + Ed25519, the default for new SSH keys (0.23+).
+    MlDsa44Ed25519,
+    /// Hybrid ML-DSA-87 + P-384 (0.23+).
+    MlDsa87P384,
+    /// ECDSA P-384 for servers without post-quantum SSH keys (0.23+).
+    EcdsaP384,
+    /// Ed25519 for servers without post-quantum SSH keys
     Ed25519,
     /// RSA for compatibility. `None` uses the 3072-bit default.
     Rsa { bits: Option<usize> },
@@ -1349,6 +1356,9 @@ pub enum SshKeyAlgorithm {
 impl SshKeyAlgorithm {
     fn as_str(self) -> &'static str {
         match self {
+            Self::MlDsa44Ed25519 => "mldsa44-ed25519",
+            Self::MlDsa87P384 => "mldsa87-p384",
+            Self::EcdsaP384 => "ecdsa-p384",
             Self::Ed25519 => "ed25519",
             Self::Rsa { .. } => "rsa",
         }
@@ -1356,7 +1366,7 @@ impl SshKeyAlgorithm {
 
     fn bits(self) -> Option<usize> {
         match self {
-            Self::Ed25519 => None,
+            Self::MlDsa44Ed25519 | Self::MlDsa87P384 | Self::EcdsaP384 | Self::Ed25519 => None,
             Self::Rsa { bits } => bits,
         }
     }
@@ -1549,7 +1559,7 @@ mod tests {
             panic!("SSH generation must use options");
         };
         assert_eq!(secret_type, "ssh_private_key");
-        assert_eq!(default.algorithm.as_deref(), Some("ed25519"));
+        assert_eq!(default.algorithm.as_deref(), Some("mldsa44-ed25519"));
         assert_eq!(default.bits, None);
         assert_eq!(default.comment, None);
 

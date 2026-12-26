@@ -36,6 +36,7 @@
 use crate::compiled_spec::CompiledSpec;
 use crate::composition::Template;
 use crate::file_lease::SecretFile;
+use crate::warning::warn;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
@@ -1696,7 +1697,7 @@ pub struct GenerateOptions {
     pub bits: Option<usize>,
     /// OpenPGP or SSH algorithm (0.21+), or JWK or mnemonic algorithm (0.22+).
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(extend("enum" = ["ed25519", "rsa", "p256", "bip39"]))]
+    #[schemars(extend("enum" = ["ed25519", "rsa", "p256", "bip39", "mldsa44-ed25519", "mldsa87-p384", "ecdsa-p384"]))]
     pub algorithm: Option<String>,
     /// OpenPGP User ID bound to a generated certificate (0.21+).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1737,6 +1738,7 @@ pub struct GenerateOptions {
 pub(crate) const OPENPGP_RSA_DEFAULT_BITS: usize = 3072;
 pub(crate) const OPENPGP_RSA_MIN_BITS: usize = 2048;
 pub(crate) const OPENPGP_RSA_MAX_BITS: usize = 8192;
+pub(crate) const SSH_DEFAULT_ALGORITHM: &str = "mldsa44-ed25519";
 pub(crate) const SSH_RSA_DEFAULT_BITS: usize = 3072;
 pub(crate) const SSH_RSA_MIN_BITS: usize = 2048;
 pub(crate) const SSH_RSA_MAX_BITS: usize = 8192;
@@ -2529,9 +2531,9 @@ impl TryFrom<SecretSerde> for Secret {
             } else {
                 " Check the spelling."
             };
-            eprintln!(
-                "warning: ignoring unknown secret field `{field}`.{hint} This field may be supported in a newer version of SecretSpec."
-            );
+            warn(format_args!(
+                "ignoring unknown secret field `{field}`.{hint} This field may be supported in a newer version of SecretSpec."
+            ));
         }
         if value.reference.is_some() && value.refs.is_some() {
             return Err("`ref` and `refs` cannot both be set; use `refs` for provider-scoped addresses or keep the legacy route-wide `ref`".into());
@@ -3150,8 +3152,8 @@ impl Secret {
                     {
                         return Err("generate.comment cannot contain control characters".into());
                     }
-                    match opts.algorithm.as_deref().unwrap_or("ed25519") {
-                        "ed25519" => {
+                    match opts.algorithm.as_deref().unwrap_or(SSH_DEFAULT_ALGORITHM) {
+                        "mldsa44-ed25519" | "mldsa87-p384" | "ecdsa-p384" | "ed25519" => {
                             if opts.bits.is_some() {
                                 return Err(
                                     "generate.bits is only valid when generate.algorithm = \"rsa\""
@@ -3169,7 +3171,8 @@ impl Secret {
                         }
                         algorithm => {
                             return Err(format!(
-                                "unknown SSH algorithm '{algorithm}'; expected `ed25519` or `rsa`"
+                                "unknown SSH algorithm '{algorithm}'; expected `mldsa44-ed25519`, \
+                                 `mldsa87-p384`, `ecdsa-p384`, `ed25519`, or `rsa`"
                             ));
                         }
                     }
@@ -3742,11 +3745,11 @@ impl GlobalConfig {
             Ok(true) => {}
             Ok(false) => return Ok(new_path.to_path_buf()),
             Err(err) => {
-                eprintln!(
-                    "Warning: failed to check legacy config path {}: {}. Continuing to use legacy path.",
+                warn(format_args!(
+                    "failed to check legacy config path {}: {}. Continuing to use legacy path.",
                     old_path.display(),
                     err
-                );
+                ));
                 return Ok(old_path);
             }
         }
@@ -3754,37 +3757,37 @@ impl GlobalConfig {
         // Create parent directories for the new path
         if let Some(parent) = new_path.parent() {
             if let Err(err) = std::fs::create_dir_all(parent) {
-                eprintln!(
-                    "Warning: failed to create config directory {} while migrating from {}: {}. Continuing to use legacy config path.",
+                warn(format_args!(
+                    "failed to create config directory {} while migrating from {}: {}. Continuing to use legacy config path.",
                     parent.display(),
                     old_path.display(),
                     err
-                );
+                ));
                 return Ok(old_path);
             }
         }
 
         // Copy old config to new location
         if let Err(err) = std::fs::copy(&old_path, new_path) {
-            eprintln!(
-                "Warning: failed to migrate config from {} to {}: {}. Continuing to use legacy config path.",
+            warn(format_args!(
+                "failed to migrate config from {} to {}: {}. Continuing to use legacy config path.",
                 old_path.display(),
                 new_path.display(),
                 err
-            );
+            ));
             return Ok(old_path);
         }
 
         // Rename old file to indicate it has been migrated
         let old_backup = old_path.with_extension("toml.old");
         if let Err(err) = std::fs::rename(&old_path, &old_backup) {
-            eprintln!(
-                "Warning: migrated config to {}, but failed to back up {} to {}: {}",
+            warn(format_args!(
+                "migrated config to {}, but failed to back up {} to {}: {}",
                 new_path.display(),
                 old_path.display(),
                 old_backup.display(),
                 err
-            );
+            ));
         }
 
         eprintln!(

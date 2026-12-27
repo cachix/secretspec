@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to refresh managed AWS and Terraform registrations after moving the binaries.
 - Rust SDK users can list scopes and their members and inspect a profile's
   local secret descriptions and explicit `required` settings without resolving values.
+- `ssh_private_key` generates `mldsa44-ed25519`, `mldsa87-p384`, and `ecdsa-p384` keys.
+
+### Changed
+
+- `ssh_private_key` generates post-quantum `mldsa44-ed25519` keys by default
+  instead of Ed25519 keys. OpenSSH accepts them from 10.6. Generating a
+  classical `ecdsa-p384`, `ed25519`, or `rsa` key prints a warning.
+  The new default exceeds the Windows keyring limit. Choose a provider with
+  more space or set `algorithm = "ed25519"` to keep the previous default.
 
 ### Fixed
 

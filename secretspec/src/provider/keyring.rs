@@ -64,12 +64,9 @@ mod macos {
             return Ok(secret);
         }
         let secret = entry.get_secret()?;
-        eprintln!(
-            "{} keychain item {} needed access from this build; if macOS asked whether to allow access, {}",
-            colored::Colorize::yellow("warning:"),
-            service,
-            ALWAYS_ALLOW_HINT
-        );
+        crate::warning::warn(format_args!(
+            "keychain item {service} needed access from this build; if macOS asked whether to allow access, {ALWAYS_ALLOW_HINT}"
+        ));
         Ok(secret)
     }
 
@@ -97,12 +94,23 @@ mod macos {
 const WINDOWS_BINARY_PREFIX: &[u8] = b"\x00\xdcSecretSpec\x00bytes\x01";
 
 #[cfg(any(windows, test))]
-fn encode_windows_secret(value: &SecretBytes) -> SecretBytes {
+fn encode_windows_secret(value: &SecretBytes) -> Result<SecretBytes> {
+    // CRED_MAX_CREDENTIAL_BLOB_SIZE applies to the complete encoded credential.
+    const MAX_BYTES: usize = 5 * 512;
     let bytes = match std::str::from_utf8(value.expose_secret()) {
         Ok(text) => text.encode_utf16().flat_map(u16::to_le_bytes).collect(),
         Err(_) => [WINDOWS_BINARY_PREFIX, value.expose_secret()].concat(),
     };
-    SecretBytes::from_vec(bytes)
+    let encoded = SecretBytes::from_vec(bytes);
+    let size = encoded.expose_secret().len();
+    if size > MAX_BYTES {
+        return Err(SecretSpecError::ProviderOperationFailed(format!(
+            "Windows Credential Manager accepts at most {MAX_BYTES} bytes per credential. \
+             This value requires {size} bytes after encoding. Choose a provider that \
+             supports larger values, such as age, before generating or rotating this secret."
+        )));
+    }
+    Ok(encoded)
 }
 
 #[cfg(any(windows, test))]
@@ -371,7 +379,7 @@ impl Provider for KeyringProvider {
         let (service, username) = self.entry_target(addr)?;
         let entry = Entry::new(&service, &username)?;
         #[cfg(windows)]
-        let value = &encode_windows_secret(value);
+        let value = &encode_windows_secret(value)?;
         Self::write_entry(&entry, value.expose_secret(), &service)?;
         Ok(())
     }
@@ -397,11 +405,33 @@ mod tests {
     use proptest::prelude::*;
     use url::Url;
 
+    #[test]
+    fn windows_limit_applies_after_encoding() {
+        let text = "a".repeat(1280);
+        let encoded = encode_windows_secret(&SecretBytes::from_utf8(text.clone())).unwrap();
+        assert_eq!(encoded.expose_secret().len(), 2560);
+        let error = encode_windows_secret(&SecretBytes::from_utf8(text + "a")).unwrap_err();
+        assert!(error.to_string().contains("2562 bytes"));
+        let binary = vec![0xff; 2560 - WINDOWS_BINARY_PREFIX.len()];
+        assert!(encode_windows_secret(&SecretBytes::from_slice(&binary)).is_ok());
+        let oversized = SecretBytes::from_slice(&[binary, vec![0xff]].concat());
+        assert!(encode_windows_secret(&oversized).is_err());
+    }
+
     proptest! {
         #[test]
-        fn windows_arbitrary_bytes_round_trip(bytes in prop::collection::vec(any::<u8>(), 0..2048)) {
+        fn windows_arbitrary_bytes_round_trip(bytes in prop::collection::vec(any::<u8>(), 0..=2600)) {
+            let size = match std::str::from_utf8(&bytes) {
+                Ok(text) => text.encode_utf16().count() * 2,
+                Err(_) => WINDOWS_BINARY_PREFIX.len() + bytes.len(),
+            };
             let value = SecretBytes::from_vec(bytes);
-            let decoded = decode_windows_secret(encode_windows_secret(&value)).unwrap();
+            let encoded = encode_windows_secret(&value);
+            if size > 2560 {
+                prop_assert!(encoded.is_err());
+                return Ok(());
+            }
+            let decoded = decode_windows_secret(encoded.unwrap()).unwrap();
             prop_assert_eq!(decoded.expose_secret(), value.expose_secret());
         }
 
@@ -417,6 +447,17 @@ mod tests {
     }
 
     #[test]
+    fn windows_rejects_default_ssh_key_with_storage_hint() {
+        let config = crate::config::GenerateConfig::Bool(true);
+        let key = crate::generator::generate("ssh_private_key", &config).unwrap();
+        let size = key.try_as_utf8().unwrap().encode_utf16().count() * 2;
+        let error = encode_windows_secret(&key).unwrap_err().to_string();
+        assert!(error.contains(&format!("{size} bytes")), "{error}");
+        assert!(error.contains("2560 bytes"), "{error}");
+        assert!(error.contains("provider"), "{error}");
+    }
+
+    #[test]
     fn windows_legacy_passwords_remain_readable() {
         for text in ["", "password", "héllo 🔑", "a\0b", "YWJjZA==", "line\r\n"] {
             let legacy =
@@ -427,7 +468,7 @@ mod tests {
             );
             let value = SecretBytes::from_utf8(text);
             assert_eq!(
-                encode_windows_secret(&value).expose_secret(),
+                encode_windows_secret(&value).unwrap().expose_secret(),
                 text.encode_utf16()
                     .flat_map(u16::to_le_bytes)
                     .collect::<Vec<_>>(),
@@ -439,7 +480,7 @@ mod tests {
     fn windows_binary_values_round_trip_without_legacy_ambiguity() {
         for bytes in [b"\xff\0\xfe".as_slice(), WINDOWS_BINARY_PREFIX, b"\x00\xdc"] {
             let value = SecretBytes::from_slice(bytes);
-            let stored = encode_windows_secret(&value);
+            let stored = encode_windows_secret(&value).unwrap();
             assert!(stored.expose_secret().starts_with(WINDOWS_BINARY_PREFIX));
             assert_eq!(
                 decode_windows_secret(stored).unwrap().expose_secret(),

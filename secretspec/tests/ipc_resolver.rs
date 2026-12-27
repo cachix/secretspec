@@ -554,6 +554,7 @@ require_reason = false
 
 [profiles.default]
 SESSION_TOKEN = { description = "session token", type = "password", generate = true }
+SSH_KEY = { description = "classical key", type = "ssh_private_key", generate = { algorithm = "ed25519" } }
 "#;
     let application = InitializeApplication {
         manifest: Manifest::Inline {
@@ -593,24 +594,26 @@ SESSION_TOKEN = { description = "session token", type = "password", generate = t
     ) = Client::connect(stdout, stdin, initialize, deadline(Duration::from_secs(5)))
         .await
         .unwrap();
-    let result: GetResult = client
-        .call(
-            method::GET,
-            &GetParams {
-                name: "SESSION_TOKEN".into(),
-                representation: Representation::Value,
-                purpose: Purpose {
-                    consumer: "integration-test".into(),
-                    operation: "resolve".into(),
-                    host: None,
-                    path: None,
+    for name in ["SESSION_TOKEN", "SSH_KEY"] {
+        let result: GetResult = client
+            .call(
+                method::GET,
+                &GetParams {
+                    name: name.into(),
+                    representation: Representation::Value,
+                    purpose: Purpose {
+                        consumer: "integration-test".into(),
+                        operation: "resolve".into(),
+                        host: None,
+                        path: None,
+                    },
                 },
-            },
-            deadline(Duration::from_secs(5)),
-        )
-        .await
-        .unwrap();
-    assert!(matches!(result, GetResult::Value(_)));
+                deadline(Duration::from_secs(5)),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(result, GetResult::Value(_)));
+    }
     client
         .close(deadline(Duration::from_secs(5)))
         .await

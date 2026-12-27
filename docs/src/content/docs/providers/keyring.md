@@ -11,6 +11,11 @@ On Windows, text values retain the native UTF-16LE password format used by
 earlier releases. Binary values use a SecretSpec-specific marker in the same
 credential blob and require SecretSpec 0.21+ to read.
 
+Windows Credential Manager limits each encoded value to
+[2,560 bytes](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw).
+SecretSpec 0.23+ checks the size before writing. If a key exceeds this limit,
+choose a provider that can store the entire key, such as [age](/providers/age/).
+
 The [Keyring](https://github.com/open-source-cooperative/keyring-rs) provider
 stores secrets in your system's native credential store. Recommended for local
 development.

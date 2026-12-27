@@ -82,7 +82,7 @@ fn age_diagnostics_hide_decrypted_values_even_when_fallback_succeeds() {
     use std::io::Write;
 
     let project = tempfile::tempdir().unwrap();
-    let identity = age::x25519::Identity::generate();
+    let identity = age::pq::Identity::generate();
     let recipient = identity.to_public();
     use age::secrecy::ExposeSecret;
     fs::write(

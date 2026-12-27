@@ -99,6 +99,10 @@ impl ProviderValue {
 /// - Providers may choose to be read-only by overriding [`check_writable`](Provider::check_writable)
 /// - Provider names should be lowercase and descriptive
 pub trait Provider: Send + Sync {
+    /// Controls informational output to stderr before first I/O (0.23+).
+    /// Resolver sessions and credential helpers disable progress.
+    fn set_progress_enabled(&mut self, _enabled: bool) {}
+
     /// Configures the shared retry policy (0.22+). Called before first I/O.
     fn set_retry_policy(&mut self, _policy: super::RetryPolicy) {}
 
@@ -946,6 +950,12 @@ where
 }
 
 impl<T: Provider> Provider for std::sync::Arc<T> {
+    fn set_progress_enabled(&mut self, enabled: bool) {
+        if let Some(inner) = std::sync::Arc::get_mut(self) {
+            inner.set_progress_enabled(enabled);
+        }
+    }
+
     fn set_retry_policy(&mut self, policy: super::RetryPolicy) {
         if let Some(inner) = std::sync::Arc::get_mut(self) {
             inner.set_retry_policy(policy);

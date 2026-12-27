@@ -35,7 +35,7 @@ REQUEST_ID = { description = "Request ID prefix", type = "uuid", generate = true
 | `ssh_private_key` (0.21+) | Unencrypted OpenSSH Ed25519 private key | `algorithm` (`"ed25519"` or `"rsa"`), `bits` (RSA only), `comment` (string) |
 | `wireguard_private_key` (0.22+) | Base64-encoded WireGuard private key | none |
 | `jwk_private_key` (0.22+) | Ed25519 private signing JWK | `algorithm` (`"ed25519"`, `"p256"`, or `"rsa"`), `bits` (RSA only), `kid` (string) |
-| `age_identity` (0.22+) | Native X25519 age identity | none |
+| `age_identity` (0.22+) | X-Wing (ML-KEM-768 + X25519) age identity (0.23+; X25519 before) | none |
 | `x509_identity` (0.22+) | PKCS#12 archive (Base64 at rest) containing a P-256 key and self-signed certificate | `san` (required), `usages`, `valid_for` (1–200 days); `issuer = "self_signed"`, `algorithm = "p256"` |
 
 ### Command type
@@ -153,15 +153,11 @@ TLS_KEY = { description = "PKCS#8 private key", type = "pkcs8_private_key", from
 ```
 
 `wireguard_private_key` produces the standard Base64-encoded, clamped 32-byte
-private key accepted by WireGuard. `age_identity` produces a native X25519
-`AGE-SECRET-KEY-1...` identity. Neither accepts generation options.
-
-The X25519 age identity maximizes compatibility with the current Rust age
-provider. The age reference implementation now recommends hybrid
-ML-KEM-768+X25519 identities for data that needs post-quantum confidentiality,
-but the Rust age library does not yet parse that identity format. Provision a
-hybrid `AGE-SECRET-KEY-PQ-1...` identity externally when that threat model
-applies.
+private key accepted by WireGuard. `age_identity` produces an X-Wing
+(ML-KEM-768 + X25519) `AGE-SECRET-KEY-PQ-1...` identity (0.23+), the same format
+`age-keygen -pq` writes. Releases before 0.23 produced an X25519
+`AGE-SECRET-KEY-1...` identity, which the age provider can still use to read
+existing files but not to write new ones. Neither generator accepts options.
 
 `jwk_private_key` emits one compact private JWK including its public parameters,
 `use = "sig"`, and `key_ops = ["sign"]`. Ed25519 with RFC 9864's fully

@@ -16,6 +16,10 @@ pub trait ProviderBase: Send + Sync {
     fn requires_initialization(&self) -> bool {
         false
     }
+    /// Controls informational output to stderr before first I/O (0.23+).
+    /// Resolver sessions and credential helpers disable progress.
+    fn set_progress_enabled(&mut self, _enabled: bool) {}
+
     /// Configures the shared retry policy (0.22+). Called before first I/O.
     fn set_retry_policy(&mut self, _policy: super::RetryPolicy) {}
 
@@ -376,6 +380,10 @@ pub trait ProviderBase: Send + Sync {
 impl<T: ProviderBase + ?Sized> ProviderBase for Box<T> {
     fn requires_initialization(&self) -> bool {
         (**self).requires_initialization()
+    }
+
+    fn set_progress_enabled(&mut self, enabled: bool) {
+        (**self).set_progress_enabled(enabled);
     }
 
     fn set_retry_policy(&mut self, _policy: super::RetryPolicy) {

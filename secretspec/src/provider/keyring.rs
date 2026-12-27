@@ -64,12 +64,9 @@ mod macos {
             return Ok(secret);
         }
         let secret = entry.get_secret()?;
-        eprintln!(
-            "{} keychain item {} needed access from this build; if macOS asked whether to allow access, {}",
-            colored::Colorize::yellow("warning:"),
-            service,
-            ALWAYS_ALLOW_HINT
-        );
+        crate::warning::warn(format_args!(
+            "keychain item {service} needed access from this build; if macOS asked whether to allow access, {ALWAYS_ALLOW_HINT}"
+        ));
         Ok(secret)
     }
 

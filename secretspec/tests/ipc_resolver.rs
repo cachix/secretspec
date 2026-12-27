@@ -543,9 +543,7 @@ DEPLOY_PASSWORD = { description = "deploy password", prompt = true }
 
 #[tokio::test]
 async fn resolver_ephemeral_generation_is_silent_on_stderr() {
-    use tokio::io::AsyncReadExt;
-
-    let directory = tempfile::tempdir().unwrap();
+    let directory = resolution_test_directory();
     let manifest = r#"
 [project]
 name = "silent-generation"
@@ -555,12 +553,89 @@ require_reason = false
 [profiles.default]
 SESSION_TOKEN = { description = "session token", type = "password", generate = true }
 "#;
+    assert_silent_resolution(directory.path(), manifest, "null://", "SESSION_TOKEN").await;
+}
+
+#[cfg(feature = "age")]
+#[tokio::test]
+async fn classical_age_file_warns_in_cli_but_is_silent_in_resolver() {
+    let directory = resolution_test_directory();
+    let base = directory.path();
+    let manifest = r#"
+[project]
+name = "silent-age"
+revision = "1.0"
+require_reason = false
+
+[profiles.default]
+API_KEY = { description = "test key" }
+"#;
+    let provider = "age://private.age?identity=identity.txt";
+    std::fs::write(base.join("secretspec.toml"), manifest).unwrap();
+    std::fs::write(
+        base.join("private.age"),
+        include_bytes!("../src/fixtures/age-classic.age"),
+    )
+    .unwrap();
+    std::fs::write(
+        base.join("identity.txt"),
+        include_bytes!("../src/fixtures/age-classic-identity.txt"),
+    )
+    .unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_secretspec"))
+        .current_dir(base)
+        .env_remove("AGE_IDENTITY")
+        .env_remove("SECRETSPEC_FILE")
+        .env_remove("SECRETSPEC_PROFILE")
+        .env_remove("SECRETSPEC_SCOPE")
+        .env("APPDATA", base.join("config"))
+        .env("XDG_CONFIG_HOME", base.join("config"))
+        .args(["get", "API_KEY", "--provider", provider])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(
+        stderr.matches("age-encryption.org/pq-warning").count(),
+        1,
+        "{stderr}"
+    );
+
+    assert_silent_resolution(base, manifest, provider, "API_KEY").await;
+}
+
+fn resolution_test_directory() -> tempfile::TempDir {
+    let directory = tempfile::tempdir().unwrap();
+    // A new audit log deliberately triggers a first-run notice on stderr.
+    let log = directory.path().join("audit.log");
+    std::fs::File::create(&log).unwrap();
+    let config = directory.path().join("config/secretspec");
+    #[cfg(windows)]
+    let config = config.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("config.toml"),
+        format!("[audit]\npath = '{}'\n", log.display()),
+    )
+    .unwrap();
+    directory
+}
+
+async fn assert_silent_resolution(
+    base: &std::path::Path,
+    manifest: &str,
+    provider: &str,
+    name: &str,
+) {
+    use tokio::io::AsyncReadExt;
+
     let application = InitializeApplication {
         manifest: Manifest::Inline {
             toml: manifest.into(),
-            base_dir: directory.path().to_string_lossy().into_owned(),
+            base_dir: base.to_string_lossy().into_owned(),
         },
-        provider: Some("null://".into()),
+        provider: Some(provider.into()),
         profile: Some("default".into()),
         scope: None,
         reason: None,
@@ -569,6 +644,9 @@ SESSION_TOKEN = { description = "session token", type = "password", generate = t
 
     let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_secretspec"))
         .arg("serve")
+        .env_remove("AGE_IDENTITY")
+        .env("APPDATA", base.join("config"))
+        .env("XDG_CONFIG_HOME", base.join("config"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -597,7 +675,7 @@ SESSION_TOKEN = { description = "session token", type = "password", generate = t
         .call(
             method::GET,
             &GetParams {
-                name: "SESSION_TOKEN".into(),
+                name: name.into(),
                 representation: Representation::Value,
                 purpose: Purpose {
                     consumer: "integration-test".into(),
@@ -622,7 +700,7 @@ SESSION_TOKEN = { description = "session token", type = "password", generate = t
     assert!(status.success());
     assert!(
         diagnostics.is_empty(),
-        "resolver leaked generation progress: {}",
+        "unexpected resolver stderr: {}",
         String::from_utf8_lossy(&diagnostics)
     );
 }

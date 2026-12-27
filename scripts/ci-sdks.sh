@@ -168,10 +168,10 @@ run_haskell() {
     # above) lets it run `secretspec schema`. All -optl flags go in ONE
     # --ghc-options occurrence: cabal reverses the order of repeated occurrences,
     # which breaks two-token `-framework X` pairs on macOS.
-    cabal test --extra-lib-dirs="$hs_lib_dir" \
+    cabal test -f-use-pkg-config --extra-lib-dirs="$hs_lib_dir" \
       --ghc-options="-optl${SECRETSPEC_FFI_NATIVE_LIBS// / -optl}" \
       --write-ghc-environment-files=always
-    cabal build exe:secretspec-quick-start-example \
+    cabal build -f-use-pkg-config exe:secretspec-quick-start-example \
       exe:secretspec-scopes-example \
       exe:secretspec-report-example \
       --extra-lib-dirs="$hs_lib_dir" \
@@ -179,7 +179,7 @@ run_haskell() {
   )
 
   echo "==> Haskell (pkg-config discovery)"
-  ( cd secretspec-hs && cabal test -f use-pkg-config --write-ghc-environment-files=always )
+  ( cd secretspec-hs && cabal test --write-ghc-environment-files=always )
 }
 
 run_dotnet() {

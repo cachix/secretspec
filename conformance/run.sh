@@ -71,7 +71,7 @@ run_haskell() { (
   cp "$SECRETSPEC_FFI_STATICLIB" "$hs_lib_dir/"
   ghc_optl=()
   for l in $SECRETSPEC_FFI_NATIVE_LIBS; do ghc_optl+=("--ghc-options=-optl$l"); done
-  cabal test --extra-lib-dirs="$hs_lib_dir" "${ghc_optl[@]}" --test-show-details=streaming
+  cabal test -f-use-pkg-config --extra-lib-dirs="$hs_lib_dir" "${ghc_optl[@]}" --test-show-details=streaming
 ); }
 run_php() { (
   # The PHP SDK dlopens the cdylib via ext-ffi at runtime, located through

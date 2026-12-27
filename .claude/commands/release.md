@@ -4,7 +4,7 @@ description: release secretspec crates
 
 - next version is #$ARGUMENTS
 - create a release branch: `git checkout -b release-X.X.X`
-- update /Cargo.toml: bump `workspace.package` version and the `secretspec` / `secretspec-core` / `secretspec-derive` / `secretspec-ipc` entries in `workspace.dependencies`; also bump the `secretspec` dependency pin in secretspec-derive/Cargo.toml (all member crates inherit `version.workspace = true`)
+- update /Cargo.toml: bump `workspace.package` version and the `secretspec` / `secretspec-core` / `secretspec-ipc` entries in `workspace.dependencies`; also bump the `secretspec` dependency pin in secretspec-derive/Cargo.toml (all member crates inherit `version.workspace = true`)
 - bump the SDK packaging files: secretspec-node/package.json, secretspec-py/pyproject.toml, secretspec-hs/secretspec.cabal, secretspec-rb/secretspec.gemspec (composer.json has no version field, Packagist reads git tags)
 - update CHANGELOG.md: retitle `## [Unreleased]` to the new version with the current date, and cross-check the section against `git log --oneline vX.X.X..HEAD` for missing user facing entries
 - cargo build (verifies the workspace and updates Cargo.lock)

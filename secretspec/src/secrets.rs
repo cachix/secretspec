@@ -48,7 +48,7 @@ use std::time::Duration;
 struct ChildSignalForwarder {
     signals: Option<Signals>,
     handle: SignalHandle,
-    thread: Option<JoinHandle<()>>,
+    thread: Option<JoinHandle<Signals>>,
     poll_signals: bool,
 }
 
@@ -119,6 +119,9 @@ impl ChildSignalForwarder {
                     forward(signal);
                 }
             }
+            // Handle::close can still be sending its wakeup when this loop exits.
+            // Keep the receiving socket alive in the thread result until join.
+            signals
         }));
     }
 }
@@ -1401,6 +1404,9 @@ enum Materialize {
     /// Full pass: mint-and-store a missing generatable secret and write each
     /// `as_path` secret to the selected file storage. Backs `validate()`/`resolve()`/`check`.
     Values,
+    /// A byte-returning read that cannot materialize files, generate secrets
+    /// or mutate caches. Only the requested name and its dependencies are planned.
+    ReadOnlyInline,
     /// Full pass for `run`: the same materialization as `Values`, plus secure
     /// controlling-terminal input for declarations with `prompt = true`.
     Run,
@@ -1416,6 +1422,10 @@ enum Materialize {
 impl Materialize {
     fn values(self) -> bool {
         self != Self::None
+    }
+
+    fn refreshes_cache(self) -> bool {
+        matches!(self, Self::Values | Self::Run)
     }
 
     fn prompts(self) -> bool {
@@ -1573,6 +1583,13 @@ impl<'secrets, 'plan, 'filter, 'addresses>
             }));
         }
 
+        if self.materialize == Materialize::ReadOnlyInline
+            && self.plan.secrets.iter().any(PlannedSecret::as_path)
+        {
+            return Err(SecretSpecError::ProviderOperationFailed(
+                "cannot return a file-backed secret from an inline read".into(),
+            ));
+        }
         self.read_cached_values();
         self.fetch_primary_values()?;
         self.fetch_fallback_values();
@@ -1582,10 +1599,11 @@ impl<'secrets, 'plan, 'filter, 'addresses>
     }
 
     fn read_cached_values(&mut self) {
-        for (name, (value, uri, refresh)) in self
-            .manager
-            .read_cached_group(self.plan, &self.plan.profile)
-        {
+        for (name, (value, uri, refresh)) in self.manager.read_cached_group(
+            self.plan,
+            &self.plan.profile,
+            self.materialize != Materialize::ReadOnlyInline,
+        ) {
             if let Some(refresh) = refresh {
                 self.refreshes.insert(name.clone(), refresh);
             }
@@ -1771,7 +1789,7 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                     {
                         addresses.insert(name.clone(), native.clone());
                     }
-                    if !was_cached && materialize.values() {
+                    if !was_cached && materialize.refreshes_cache() {
                         manager.write_cached_secret(planned, route, profile, &value);
                     }
                     if materialize.values() {
@@ -1835,8 +1853,10 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                             self.revisions.insert(name.clone(), revision);
                         }
                         source_provider = fallback_uri;
-                        if materialize.values() {
+                        if materialize.refreshes_cache() {
                             manager.write_cached_secret(planned, route, profile, &value);
+                        }
+                        if materialize.values() {
                             self.insert_stored(planned, diagnostic_name, value.value)?;
                         }
                         status = ResolutionStatus::Resolved;
@@ -1867,6 +1887,11 @@ impl<'secrets, 'plan, 'filter, 'addresses>
                                 }
                             }
                             MissingPolicy::Generate => {
+                                if materialize == Materialize::ReadOnlyInline {
+                                    return Err(SecretSpecError::ProducedValueWriteRefused(
+                                        name.clone(),
+                                    ));
+                                }
                                 if materialize.values() {
                                     generated = true;
                                     let generated_value = manager
@@ -2956,6 +2981,14 @@ fn with_ipc_audit_purpose<T>(purpose: IpcAuditPurpose, operation: impl FnOnce() 
     operation()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum SessionKind {
+    Ambient,
+    Resolver,
+    #[cfg(feature = "cli")]
+    CredentialHelper,
+}
+
 impl Secrets {
     /// Creates a new `Secrets` instance with the given configurations
     ///
@@ -3074,7 +3107,22 @@ impl Secrets {
         // A Spec already owns the exact compiled view produced by validation,
         // so file and Rust frontends both arrive here without recompiling.
         let (config, manifest) = spec.into_parts();
-        Self::from_compiled_spec(config, manifest, base_dir.into(), true)
+        Self::from_compiled_spec(config, manifest, base_dir.into(), SessionKind::Ambient)
+    }
+
+    /// The Terraform credentials protocol requires silent success, even on a
+    /// first write. Keep auditing enabled but suppress informational output.
+    #[cfg(feature = "cli")]
+    pub(crate) fn from_helper_spec(spec: Spec, base_dir: &Path) -> Result<Self> {
+        let (config, manifest) = spec.into_parts();
+        let mut secrets = Self::from_compiled_spec(
+            config,
+            manifest,
+            base_dir.to_owned(),
+            SessionKind::CredentialHelper,
+        )?;
+        secrets.silence_progress();
+        Ok(secrets)
     }
 
     /// Load an explicit path for a resolver session without consulting ambient
@@ -3087,7 +3135,7 @@ impl Secrets {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         let (config, manifest) = spec.into_parts();
-        Self::from_compiled_spec(config, manifest, config_dir, false)
+        Self::from_compiled_spec(config, manifest, config_dir, SessionKind::Resolver)
     }
 
     /// Parse an inline resolver manifest with inheritance rooted at `base_dir`.
@@ -3095,14 +3143,19 @@ impl Secrets {
     pub(crate) fn load_inline_ipc(source: &str, base_dir: &Path) -> Result<Self> {
         let config = Config::from_inline(source, base_dir)?;
         let manifest = config.validate_and_compile()?;
-        Self::from_compiled_spec(config, manifest, base_dir.to_path_buf(), false)
+        Self::from_compiled_spec(
+            config,
+            manifest,
+            base_dir.to_path_buf(),
+            SessionKind::Resolver,
+        )
     }
 
     fn from_compiled_spec(
         config: Config,
         manifest: CompiledSpec,
         config_dir: PathBuf,
-        use_ambient_session: bool,
+        session: SessionKind,
     ) -> Result<Self> {
         let global_config = GlobalConfig::load()?;
         // Auditing is a per-machine concern configured in the user-global config
@@ -3113,6 +3166,7 @@ impl Secrets {
                 .as_ref()
                 .and_then(|g| g.audit.clone())
                 .unwrap_or_default(),
+            matches!(session, SessionKind::Ambient | SessionKind::Resolver),
         )
         .map(Arc::new);
         let mut secrets = Self::from_config_parts(
@@ -3120,7 +3174,7 @@ impl Secrets {
             manifest,
             config_dir,
             global_config,
-            use_ambient_session,
+            session == SessionKind::Ambient,
         );
         secrets.audit = audit;
         Ok(secrets)
@@ -5063,6 +5117,7 @@ impl Secrets {
         &self,
         plan: &ResolutionPlan,
         profile: &str,
+        evict_stale: bool,
     ) -> HashMap<String, (ProviderValue, String, Option<u64>)> {
         // Grouped by cache spec (not URI) so an alias's `credentials` stays
         // reachable at build time, and sorted so warnings come out in a stable
@@ -5120,10 +5175,10 @@ impl Secrets {
                             (value, uri.clone(), refresh_at_unix_ms),
                         );
                     }
-                    CachedEntry::Stale => {
+                    CachedEntry::Stale if evict_stale => {
                         self.evict_cache_entry(provider.as_ref(), &planned.name, profile)
                     }
-                    CachedEntry::Foreign => {}
+                    CachedEntry::Stale | CachedEntry::Foreign => {}
                 }
             }
         }
@@ -5887,13 +5942,15 @@ impl Secrets {
         encoded_typed_input: bool,
     ) -> Result<()> {
         let stored = self.store_secret_with_input(name, input, encoded_typed_input)?;
-        eprintln!(
-            "{} Secret '{}' saved to {} (profile: {})",
-            "✓".green(),
-            name,
-            stored.provider_name,
-            stored.profile
-        );
+        if self.progress {
+            eprintln!(
+                "{} Secret '{}' saved to {} (profile: {})",
+                "✓".green(),
+                name,
+                stored.provider_name,
+                stored.profile
+            );
+        }
         Ok(())
     }
 
@@ -7306,6 +7363,26 @@ impl Secrets {
     /// as [`Self::resolve_named`], without requiring inline UTF-8.
     pub fn resolve_named_bytes(&self, name: &str) -> Result<NamedResolution<SecretBytes>> {
         self.resolve_named_within(name, Surface::Scoped, |_, value| Ok(value))
+    }
+
+    /// Read one inline secret as bytes (0.22+).
+    ///
+    /// Uses the same scope and missing-value outcomes as [`Self::resolve_named_bytes`].
+    /// Returns an error if the secret or any dependency uses `as_path`, or if
+    /// a missing value would require generation. Existing generated values can
+    /// be read. This method skips provider cache updates and temporary file
+    /// creation. Reads are still audited.
+    pub fn resolve_named_bytes_read_only(
+        &self,
+        name: &str,
+    ) -> Result<NamedResolution<SecretBytes>> {
+        self.resolve_named_owned_within(
+            name,
+            Surface::Scoped,
+            Materialize::ReadOnlyInline,
+            |_, value| Ok(value),
+        )?
+        .into_embedded(self.detached_file_owner)
     }
 
     /// Named resolution retaining every materialized file owner, as the
@@ -10166,6 +10243,7 @@ mod output_redaction_tests {
 
     #[test]
     #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
     fn run_handoff_preserves_existing_owned_results() {
         let _env = crate::tests::scrub_resolution_env();
         let config: Config = toml::from_str("[project]\nname='run-owner'\nrevision='1.0'\nrequire_reason=false\n[profiles.default]\nKEY={description='key',default='fixture',as_path=true}\n").unwrap();

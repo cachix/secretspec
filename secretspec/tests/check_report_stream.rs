@@ -147,3 +147,58 @@ fn check_leaves_no_as_path_files_behind() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(temp_files(project.path()), Vec::<PathBuf>::new());
 }
+
+// Unix-only: drives a real `sh` pipeline with `head -n 1`, exercising early
+// pipe closure (SIGPIPE/EPIPE) on a small stdout report.
+#[cfg(unix)]
+#[test]
+fn a_reader_that_closes_the_pipe_early_does_not_panic() {
+    // Complements `tests/sigpipe.rs` (which verifies large-output SIGPIPE
+    // termination against a dropped pipe handle) by driving the actual shell
+    // pipeline `secretspec check ... | head -n 1` on a small report: the reader
+    // must receive the first line and `check` must neither panic nor emit
+    // broken-pipe diagnostics on stderr.
+    let project = project();
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#""$1" --file "$2" check --no-prompt --provider env | head -n 1"#)
+        .arg("sh")
+        .arg(env!("CARGO_BIN_EXE_secretspec"))
+        .arg(project.path().join("secretspec.toml"))
+        .current_dir(project.path())
+        .env("TMPDIR", temp_dir(project.path()))
+        .env("HOME", project.path())
+        .env("XDG_CONFIG_HOME", config_home(project.path()))
+        .env("XDG_STATE_HOME", project.path().join("state"))
+        .env_remove("SECRETSPEC_PROVIDER")
+        .env_remove("SECRETSPEC_PROFILE")
+        .env_remove("SECRETSPEC_SCOPE")
+        .env_remove("SECRETSPEC_REASON")
+        .env(SECRET_NAME, "postgres://localhost/example")
+        .output()
+        .expect("run the pipeline");
+
+    let err = stderr(&output);
+    assert!(
+        output.status.success(),
+        "pipeline failed with {}:\n{err}",
+        output.status
+    );
+    assert!(
+        !err.contains("panicked"),
+        "check panicked on a closed pipe:\n{err}"
+    );
+    assert!(
+        !err.contains("failed printing to stdout"),
+        "check hit an stdout EPIPE panic:\n{err}"
+    );
+    assert!(
+        !err.contains("Broken pipe"),
+        "check emitted a broken-pipe diagnostic on stderr:\n{err}"
+    );
+    assert!(
+        stdout(&output).contains("Checking secrets in stream-test"),
+        "the reader should still have received the first line: {:?}",
+        stdout(&output)
+    );
+}

@@ -1012,6 +1012,9 @@ impl<T: Provider> Provider for std::sync::Arc<T> {
     fn supports_delete(&self) -> bool {
         (**self).supports_delete()
     }
+    fn deletion_unsupported(&self) -> SecretSpecError {
+        (**self).deletion_unsupported()
+    }
     fn check_deletable(&self, addr: Address<'_>) -> Result<()> {
         (**self).check_deletable(addr)
     }

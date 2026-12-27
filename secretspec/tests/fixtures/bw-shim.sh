@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 # Test-only fake `bw` CLI for the Bitwarden provider's unit tests
 # (ashebanow/secretspec#5).
 #

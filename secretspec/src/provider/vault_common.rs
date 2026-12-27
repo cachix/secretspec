@@ -33,6 +33,20 @@ pub(crate) enum KvVersion {
     V2,
 }
 
+impl KvVersion {
+    /// Selects one field from a KV read response body.
+    fn select_field(self, body: &serde_json::Value, field: &str) -> Option<SecretBytes> {
+        let data = body.get("data")?;
+        let data = match self {
+            KvVersion::V2 => data.get("data")?,
+            KvVersion::V1 => data,
+        };
+        // Non-string values are returned as JSON text so `extract` can select inside them.
+        crate::json_field::render_field(data.get(field)?)
+            .map(|value| SecretBytes::from_utf8(secrecy::ExposeSecret::expose_secret(&value)))
+    }
+}
+
 /// Authentication method for a Vault-compatible provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub(crate) enum AuthMethod {
@@ -1426,18 +1440,7 @@ impl KvProvider {
                         crate::error::display_error_chain(&error)
                     ))
                 })?;
-                let value = match self.config.kv_version {
-                    KvVersion::V2 => body
-                        .get("data")
-                        .and_then(|data| data.get("data"))
-                        .and_then(|data| data.get(field))
-                        .and_then(|value| value.as_str()),
-                    KvVersion::V1 => body
-                        .get("data")
-                        .and_then(|data| data.get(field))
-                        .and_then(|value| value.as_str()),
-                };
-                Ok(value.map(|value| SecretBytes::from_utf8(value.to_string())))
+                Ok(self.config.kv_version.select_field(&body, field))
             }
             404 => Ok(None),
             403 => Err(SecretSpecError::ProviderOperationFailed(format!(
@@ -2315,6 +2318,47 @@ mod tests {
                 "DELETE /v1/secret/metadata/cache/API_KEY HTTP/1.1",
             ]
         );
+    }
+
+    /// Wraps `data` in the KV `kv` read response shape and returns the
+    /// selected `field` as text, or `None` when it is absent.
+    fn select(kv: KvVersion, data: serde_json::Value, field: &str) -> Option<String> {
+        let body = match kv {
+            KvVersion::V2 => serde_json::json!({ "data": { "data": data } }),
+            KvVersion::V1 => serde_json::json!({ "data": data }),
+        };
+        kv.select_field(&body, field)
+            .map(|value| value.try_as_utf8().unwrap().to_owned())
+    }
+
+    // Non-string fields come back as JSON text so `extract` can select inside them.
+    #[test]
+    fn non_string_fields_are_returned_as_json_text() {
+        let data =
+            serde_json::json!({ "db": { "password": "s3cret" }, "hosts": ["a"], "port": 5432 });
+        for kv in [KvVersion::V1, KvVersion::V2] {
+            assert_eq!(
+                select(kv, data.clone(), "db").as_deref(),
+                Some(r#"{"password":"s3cret"}"#)
+            );
+            assert_eq!(
+                select(kv, data.clone(), "hosts").as_deref(),
+                Some(r#"["a"]"#)
+            );
+            assert_eq!(select(kv, data.clone(), "port").as_deref(), Some("5432"));
+        }
+    }
+
+    // A null is "not set" so a fallback chain moves on, never the text "null".
+    #[test]
+    fn string_null_and_missing_fields() {
+        let data = serde_json::json!({ "name": "db", "password": null });
+        assert_eq!(
+            select(KvVersion::V2, data.clone(), "name").as_deref(),
+            Some("db")
+        );
+        assert_eq!(select(KvVersion::V2, data.clone(), "password"), None);
+        assert_eq!(select(KvVersion::V2, data, "missing"), None);
     }
 
     #[tokio::test]

@@ -1,7 +1,8 @@
 //! Rendering one selected JSON value as a secret.
 //!
-//! Three call sites select a single value out of a JSON document: the `awssm`
-//! and `scaleway` providers, which take a flat `field` key, and
+//! Several call sites select a single value out of a JSON document: the
+//! `awssm`, `scaleway`, `vault` and `openbao` providers, which take a flat
+//! `field` key, and
 //! `Secrets::extract_stored_value`, which takes a JSON Pointer. Selection
 //! differs on purpose and stays with each caller. Rendering the selected value
 //! is shared, and each caller states its own policy for a JSON null.
@@ -32,7 +33,13 @@ pub(crate) fn render(value: &serde_json::Value) -> SecretString {
 /// This is deliberately not the same policy as [`render`]: an `extract` pointer
 /// names one location and reports what is there, while a provider `field` is a
 /// lookup that can come up empty.
-#[cfg(any(feature = "awssm", feature = "scaleway", test))]
+#[cfg(any(
+    feature = "awssm",
+    feature = "scaleway",
+    feature = "vault",
+    feature = "openbao",
+    test
+))]
 pub(crate) fn render_field(value: &serde_json::Value) -> Option<SecretString> {
     match value {
         serde_json::Value::Null => None,

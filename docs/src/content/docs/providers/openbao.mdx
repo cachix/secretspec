@@ -226,6 +226,21 @@ cannot overwrite the entry's other fields.
 DATABASE_URL = { description = "DB", ref = { item = "myapp/config", field = "db_url" }, providers = ["openbao://bao.example.com:8200/secret"] }
 ```
 
+
+### Nested values {/* #nested-values-022 */}
+
+<VersionCompatibility version="0.22" />
+
+A field that holds a JSON object, array, number, or boolean is read as JSON
+text. A JSON `null` is treated as a missing secret. Select a nested value with
+[`extract`](/reference/configuration/#structured-extraction-019):
+
+```toml
+[profiles.production]
+# Non-string fields require SecretSpec 0.22+
+DATABASE_PASSWORD = { description = "DB password", ref = { item = "myapp/config", field = "database" }, extract = { format = "json", pointer = "/password" }, providers = ["openbao://bao.example.com:8200/secret"] }
+```
+
 ## CI/CD
 
 AppRole avoids placing a user token in the CI environment:

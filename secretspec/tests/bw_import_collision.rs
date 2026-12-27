@@ -1,15 +1,16 @@
 #![cfg(all(unix, feature = "bw", feature = "cli"))]
 
+#[path = "../src/fake_executable.rs"]
+mod fake_executable;
+
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
 /// Installs the fake `bw` with a stateful vault holding `items`.
 fn install_vault(project: &Path, items: &serde_json::Value) {
     let shim = project.join("bw");
-    fs::write(&shim, include_str!("fixtures/bw-shim.sh")).unwrap();
-    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+    fake_executable::install_bash(&shim, include_str!("fixtures/bw-shim.sh"));
     fs::write(project.join("items.json"), items.to_string()).unwrap();
     fs::write(project.join("stateful"), "").unwrap();
 }

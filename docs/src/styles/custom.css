@@ -44,12 +44,6 @@
   --sl-color-blue-high: var(--color-accent-200);
 }
 
-/* Sidebar version badges are notes, so keep them as subtle as note callouts. */
-:root[data-theme="light"] {
-  --sl-badge-note-bg: var(--sl-color-blue-low);
-  --sl-badge-note-text: var(--sl-color-blue-high);
-}
-
 /* Keep captured command output visually quieter than commands readers run. */
 .sl-markdown-content .muted-code-output code,
 .sl-markdown-content .muted-code-output code span {

@@ -199,6 +199,32 @@ release from here publishes via OIDC. `napi pre-publish` skips a platform
 package version that is already present, so the manually bootstrapped 0.20
 musl packages do not make the tag workflow fail.
 
+### Hex (Elixir)
+
+The `secretspec` package was first published as 0.22.0. Subsequent tags run
+`elixir-publish.yml`, which tests the SDK before publishing the package and
+versioned docs through [Hex Workload Identity](https://hex.pm/docs/workload-identity).
+
+Set up the publisher once in the `cachix/secretspec` repository and on Hex:
+
+1. In GitHub Actions environments, set `hex` to **Selected branches and tags**
+   and add a `v*` tag rule.
+2. As a package owner, open the [Hex package](https://hex.pm/packages/secretspec)
+   and go to **Settings → Workload identities**. Add this identity and confirm
+   it with two-factor authentication.
+
+   | Field | Value |
+   | --- | --- |
+   | Repository owner | `cachix` |
+   | Repositories | `secretspec` |
+   | Workflow | `elixir-publish.yml` |
+   | Environment | `hex` |
+
+When staged publishing is enabled, approve the staged release in the Hex
+dashboard. Verify the package and docs are public before announcing the
+release. Rerunning the publish job uploads any missing docs and skips a version
+whose package and docs are already public.
+
 ### Hackage — token set, done
 
 Hackage doesn't support OIDC yet (tracked upstream:

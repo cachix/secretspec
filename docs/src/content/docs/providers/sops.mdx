@@ -43,6 +43,81 @@ $ secretspec run --provider sops://secrets.enc.yaml -- npm start
 
 See [Setup](#setup) if SOPS does not already know which keys to use.
 
+## Share encrypted files with a team
+
+A team can keep `secretspec.toml`, `.sops.yaml`, and the encrypted files in a
+shared Git repository. Each reader keeps their private identity outside the
+repository and gives the maintainer their public age recipient.
+
+This example maps the `development` profile to `vault/example.development.enc.yaml`.
+
+```toml title="secretspec.toml"
+[project]
+name = "example"
+revision = "1.0"
+
+[providers]
+team_sops = "sops://vault/{project}.{profile}.enc.yaml?sops_config=.sops.yaml"
+
+[profiles.development.defaults]
+providers = ["team_sops"]
+
+[profiles.development]
+DATABASE_URL = { description = "Development database connection string" }
+```
+
+```yaml title=".sops.yaml"
+creation_rules:
+  - path_regex: '^vault/example\.development\.enc\.yaml$'
+    age: 'FIRST_VERIFIED_RECIPIENT,SECOND_VERIFIED_RECIPIENT'
+```
+
+Verify each public recipient with its owner through a separate trusted channel
+before adding it. Use a separate file and creation rule for each group that
+should see different values. Everyone with an identity for a recipient on a
+file can decrypt all the values in that file.
+
+Treat the share as code you run. The provider URI in `secretspec.toml` selects
+which files SOPS reads and can configure helper commands such as `age_key_cmd`.
+Require trusted-maintainer review of the manifest, `.sops.yaml`, and the
+encrypted files. Use a reviewed revision and run only a command you trust with
+the decrypted values. With SOPS configured to find your local identity, point
+SecretSpec at the shared manifest from your application directory:
+
+```bash
+secretspec --file /path/to/share/secretspec.toml run --profile development -- npm start
+```
+
+Run the following key-management commands from the share repository root.
+Review the recipients recorded in the encrypted file before committing it.
+
+To add a reader, add their verified recipient to the creation rule, run
+`sops updatekeys vault/example.development.enc.yaml`, and commit the rule and
+file together. Editing the creation rule alone leaves existing files as they are.
+
+To remove a reader:
+
+1. Remove their recipient from the creation rule in `.sops.yaml`.
+2. Apply the rule to the existing file and accept the recipient changes when
+   prompted. Verify that the encrypted file lists only the remaining recipients.
+
+   ```bash
+   sops updatekeys vault/example.development.enc.yaml
+   ```
+
+3. After verifying the recipients, rotate the file's data key and commit the
+   updated rule and encrypted file together.
+
+   ```bash
+   sops rotate --in-place vault/example.development.enc.yaml
+   ```
+
+4. Replace the credentials stored in the file and revoke the old ones with
+   their issuers.
+
+Earlier Git revisions remain decryptable with identities that could read them.
+[SOPS key management](https://getsops.io/docs/usage/key-management/)
+
 ## Setup
 
 ### Prerequisites

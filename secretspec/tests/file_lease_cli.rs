@@ -6,6 +6,7 @@ use std::{
 };
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn installed_cli_hosts_a_lease_without_an_application_helper_hook() {
     let mut owner = Command::new("sleep").arg("60").spawn().unwrap();
     let lease = secretspec::FileLease::new(owner.id())
@@ -25,6 +26,7 @@ fn installed_cli_hosts_a_lease_without_an_application_helper_hook() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn published_lease_adapter_preserves_suffixes_and_io_errors() {
     let lease = secretspec::FileLease::new(std::process::id())
         .with_keeper_executable(env!("CARGO_BIN_EXE_secretspec"));
@@ -64,6 +66,7 @@ fn closed_standard_descriptors_child() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn installed_cli_works_with_closed_standard_descriptors() {
     for mask in 1..8 {
         let status = Command::new(std::env::current_exe().unwrap())
@@ -80,6 +83,7 @@ fn installed_cli_works_with_closed_standard_descriptors() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn validated_and_cloned_values_retain_the_lease() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("secretspec.toml"), "[project]\nname='file-lease-test'\nrevision='1.0'\nrequire_reason=false\n[profiles.default]\nKEY={description='key',as_path=true}\n").unwrap();
@@ -111,6 +115,7 @@ fn cli_project() -> tempfile::TempDir {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn native_release_revokes_hidden_dependencies_and_is_idempotent() {
     let root = cli_project();
     let mut spec = secretspec::Secrets::load_from(&root.path().join("secretspec.toml")).unwrap();
@@ -148,6 +153,7 @@ fn native_release_revokes_hidden_dependencies_and_is_idempotent() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn separate_results_share_storage_but_release_independently() {
     let root = cli_project();
     let mut spec = secretspec::Secrets::load_from(&root.path().join("secretspec.toml")).unwrap();
@@ -167,6 +173,7 @@ fn separate_results_share_storage_but_release_independently() {
 }
 
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn native_reader_requires_a_live_result_and_its_exact_path() {
     let root = cli_project();
     let mut spec = secretspec::Secrets::load_from(&root.path().join("secretspec.toml")).unwrap();

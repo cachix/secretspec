@@ -201,6 +201,10 @@ impl Provider for PreflightGuard {
         self.inner.supports_delete()
     }
 
+    fn deletion_unsupported(&self) -> SecretSpecError {
+        self.inner.deletion_unsupported()
+    }
+
     fn check_deletable(&self, addr: Address<'_>) -> Result<()> {
         self.inner.check_deletable(addr)
     }
@@ -319,10 +323,9 @@ impl Provider for PreflightGuard {
 #[cfg(test)]
 mod tests {
     use super::{AuthCheckCache, PreflightGuard, ProviderWithPreflight};
-    use crate::Result;
-    use crate::SecretBytes;
     use crate::config::NativeAddress;
-    use crate::provider::{Address, Provider};
+    use crate::provider::{Address, Provider, RetryPolicy, RetryingProvider};
+    use crate::{Result, SecretBytes, SecretSpecError};
     use std::cell::Cell;
     use std::sync::{Arc, Mutex};
 
@@ -357,6 +360,10 @@ mod tests {
 
         fn uri(&self) -> String {
             "profile-recording://".to_string()
+        }
+
+        fn deletion_unsupported(&self) -> SecretSpecError {
+            SecretSpecError::ProviderOperationFailed("this store retains every entry".into())
         }
 
         fn set_profile(&self, profile: &str) {
@@ -422,6 +429,26 @@ mod tests {
         guard.set_profile("production");
 
         assert_eq!(profile.lock().unwrap().as_deref(), Some("production"));
+    }
+
+    #[test]
+    fn deletion_diagnostic_survives_the_provider_wrappers() {
+        let backend = Arc::new(ProfileRecordingProvider {
+            profile: Arc::default(),
+        });
+        let guard = PreflightGuard::new(ProviderWithPreflight {
+            provider: Box::new(Arc::clone(&backend)),
+            preflight: Some(Box::new(|| panic!("the diagnostic must not run preflight"))),
+        });
+        let provider: Box<dyn Provider> = Box::new(RetryingProvider::new(
+            Box::new(guard),
+            RetryPolicy::default(),
+        ));
+
+        assert!(matches!(
+            provider.deletion_unsupported(),
+            SecretSpecError::ProviderOperationFailed(message) if message == "this store retains every entry"
+        ));
     }
 }
 

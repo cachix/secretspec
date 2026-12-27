@@ -50,8 +50,9 @@ pub enum SecretSpecError {
     #[cfg(feature = "keyring")]
     #[error("Keyring error: {0}")]
     Keyring(#[from] keyring::Error),
+    /// A sanitized dotenv failure, without source text or a raw parser cause.
     #[error("Dotenv error: {0}")]
-    Dotenv(#[from] dotenv::Error),
+    Dotenv(String),
     #[error("Dotenv rendering error: {0}")]
     DotenvRender(#[from] dotenv::RenderError),
     #[error(
@@ -253,6 +254,58 @@ impl SecretSpecError {
 /// a result with a `SecretSpecError` as the error type.
 pub type Result<T> = std::result::Result<T, SecretSpecError>;
 
+// Drop the source-aware parser error at this boundary. Retaining it as a source
+// would expose secret input through error chains or Debug even with a safe Display.
+impl From<dotenv::Error> for SecretSpecError {
+    fn from(error: dotenv::Error) -> Self {
+        let message = match error {
+            dotenv::Error::Parse(error, _) => {
+                use dotenv::ParseErrorKind;
+                let reason = match error.kind() {
+                    ParseErrorKind::MissingKey => "expected an environment variable name",
+                    ParseErrorKind::MissingEquals => {
+                        "expected `=` after the environment variable name"
+                    }
+                    ParseErrorKind::InvalidKeyCharacter(_) => {
+                        "invalid character in environment variable name"
+                    }
+                    ParseErrorKind::InvalidValueCharacter(_) => {
+                        "invalid character in environment variable value"
+                    }
+                    ParseErrorKind::TrailingCharacters => {
+                        "expected a comment or end of line after the quoted value"
+                    }
+                    ParseErrorKind::UnterminatedQuote(_) => "unterminated quoted value",
+                    ParseErrorKind::UnterminatedSubstitution => {
+                        "unterminated variable substitution"
+                    }
+                    ParseErrorKind::InvalidSubstitution => "invalid variable substitution",
+                    ParseErrorKind::RequiredVariable { .. } => "required variable is not set",
+                    ParseErrorKind::MultilineDisabled => "multiline quoted values are disabled",
+                    _ => "invalid dotenv syntax",
+                };
+                format!(
+                    "dotenv syntax error at line {}, column {}: {reason}",
+                    error.line(),
+                    error.column()
+                )
+            }
+            dotenv::Error::Io(error, _) => format!("failed to read dotenv input: {error}"),
+            dotenv::Error::NotPresent(_) => "environment variable is not set".into(),
+            dotenv::Error::NotUnicode(_, _) => {
+                "environment variable value is not valid Unicode".into()
+            }
+            dotenv::Error::NotUnicodeName(_) => {
+                "environment variable name is not valid Unicode".into()
+            }
+            dotenv::Error::InvalidOp => "invalid dotenv operation".into(),
+            dotenv::Error::NoInput => "no dotenv input provided".into(),
+            _ => "failed to load dotenv input".into(),
+        };
+        Self::Dotenv(message)
+    }
+}
+
 impl From<ParseError> for SecretSpecError {
     fn from(err: ParseError) -> Self {
         match err {
@@ -279,6 +332,44 @@ impl From<ParseError> for SecretSpecError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dotenv_errors_do_not_retain_secret_input() {
+        use std::error::Error as _;
+
+        for input in [
+            "TOKEN=\"dummy-secret-do-not-log\n",
+            "dummy-secret-do-not-log\n",
+            "TOKEN=\"valid\"dummy-secret-do-not-log\n",
+            "TOKEN=${SECRETSPEC_MISSING_DIAGNOSTIC_TEST_VAR:?dummy-secret-do-not-log}\n",
+        ] {
+            let raw = dotenv::EnvLoader::with_reader(input.as_bytes())
+                .sequence(dotenv::EnvSequence::InputOnly)
+                .substitution(true)
+                .load()
+                .unwrap_err();
+            let error = SecretSpecError::from(raw);
+            assert_eq!(error.kind(), "dotenv");
+            assert!(error.to_string().contains("line 1, column"));
+            assert!(!error.to_string().contains("dummy-secret-do-not-log"));
+            assert!(!format!("{error:?}").contains("dummy-secret-do-not-log"));
+            assert!(error.source().is_none());
+        }
+    }
+
+    #[test]
+    fn dotenv_unicode_errors_do_not_retain_values() {
+        use std::error::Error as _;
+
+        let error = SecretSpecError::from(dotenv::Error::NotUnicode(
+            "dummy-secret-do-not-log".into(),
+            "TOKEN".into(),
+        ));
+        assert_eq!(error.kind(), "dotenv");
+        assert!(error.to_string().contains("not valid Unicode"));
+        assert!(!format!("{error:?}").contains("dummy-secret-do-not-log"));
+        assert!(error.source().is_none());
+    }
 
     #[test]
     fn display_error_chain_includes_distinct_causes_without_repeating_them() {

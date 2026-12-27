@@ -12,6 +12,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BeyondTrust Password Safe provider support for managed account password
   retrieval, including API-key, MFA, personal access token, and OAuth client
   credential authentication.
+- Cargo registries, AWS profiles and Terraform CLI hosts can now retrieve
+  credentials from your default SecretSpec provider without a project manifest.
+  Use `secretspec cargo configure`, `secretspec aws configure` or
+  `secretspec terraform configure` to register each integration. Rerun configure
+  to refresh managed AWS and Terraform registrations after moving the binaries.
+- Rust SDK users can list scopes and their members and inspect a profile's
+  local secret descriptions and explicit `required` settings without resolving values.
+
+### Fixed
+
+- The Haskell SDK locates `libsecretspec` through `pkg-config` by default.
+  Pass `-f-use-pkg-config` when supplying library directories and linker flags manually.
+
+- `secretspec run` preserves the child command's exit status when the Unix
+  signal-forwarding thread exits during shutdown.
+
+## [0.22.0] - 2026-12-08
+
+SecretSpec 0.22 automatically redacts secrets from command output and improves cleanup for secret files. The release also includes provider security fixes, an Elixir SDK, and versioned container images.
+
+### Added
+
+- On macOS, memory-backed file exports from separate processes now share RAM volumes when they have the same owner.
+
+- Vault and OpenBao (0.22+) read KV fields that hold a JSON object, array,
+  number, or boolean as JSON text instead of reporting the secret as missing.
+  Use `extract` to select a nested value.
+
+- The Rust SDK's `resolve_named_bytes_read_only` (0.22+)
+  resolves inline bytes without generating missing secrets, materializing
+  files or changing provider cache entries. If a provider cache is empty or
+  stale, it reads from the source without creating or replacing the entry.
+
 - Rust embedders can use `RedactionStream::end_region()` (0.22+) to reuse a
   redaction stream across text regions identified by their own parser.
 
@@ -119,6 +152,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows, file secrets work when the system temporary directory has shared
+  permissions. SecretSpec creates its secret-file directory with private access.
+
+- Malformed dotenv files and age-decrypted dotenv content no longer expose
+  secret-bearing source text in provider warnings or error diagnostics.
+  In Rust, `SecretSpecError::Dotenv` now contains a sanitized message instead
+  of the raw dotenv parser error.
+
+- The Node SDK reports both the local native addon error and the platform
+  package error when neither can be loaded.
+
+- Rust provider wrappers preserve the underlying provider's diagnostic from
+  `Provider::deletion_unsupported()`. (#554)
+
+- The KeePass provider compiles in Rust projects that already depend on
+  AES 0.8. (#567)
+
+- Updated provider dependencies with security fixes for Azure Key Vault,
+  TLS certificate validation, and HTTP/2 response handling.
+
 - Commands now finish and forward termination signals in restricted Unix
   sandboxes that block socket wake-ups.
 
@@ -129,6 +182,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   characters that `op://` references cannot express (for example `:` in a vault
   name or `/` in an item title) are now read through `op item get` instead of
   failing. Other references keep using `op read` and `op inject`.
+
+- 1Password Secure Notes written by `secretspec set` and `secretspec import`
+  now conceal the `value` field in the 1Password app. Updating a secret also
+  conceals a text `value` field stored by an earlier version.
 
 - Undeclared secrets in `set`, `delete`, and `cache clear NAME` now report the
   profile and available secrets without a duplicated "Secret ... not found"

@@ -98,6 +98,7 @@ fn owned_temp_files_survive_clones_and_clean_up_after_the_last_owner() {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn changing_storage_preserves_existing_results() {
     let root = project();
     let mut spec = secretspec::Secrets::load_from(&root.path().join("secretspec.toml")).unwrap();
@@ -190,6 +191,7 @@ fn named_resolution_does_not_retain_descriptors() {
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
+#[cfg_attr(target_os = "macos", ignore = "mounts a RAM disk")]
 fn leased_typed_files_keep_their_extension() {
     let root = project();
     std::fs::write(root.path().join("secretspec.toml"),

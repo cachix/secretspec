@@ -522,8 +522,29 @@ impl AwspsProvider {
         Ok(results)
     }
 
+    fn check_value_size(&self, size: usize) -> Result<()> {
+        // With no explicit tier, the account default may allow advanced parameters.
+        let limit = match self.config.tier {
+            Some(AwspsTier::Standard) => 4096,
+            _ => 8192,
+        };
+        if size > limit {
+            let hint = if size <= 8192 {
+                "Use the advanced tier or a provider that supports larger values."
+            } else {
+                "Choose a provider that supports larger values, such as AWS Secrets Manager, before generating or rotating this secret."
+            };
+            return Err(SecretSpecError::ProviderOperationFailed(format!(
+                "AWS Parameter Store accepts at most {limit} bytes for this tier. \
+                 This value requires {size} bytes. {hint}"
+            )));
+        }
+        Ok(())
+    }
+
     async fn set_parameter_async(&self, name: &str, value: &SecretBytes) -> Result<()> {
         let value = super::require_utf8("awsps", value)?;
+        self.check_value_size(value.len())?;
         let client = self.create_client().await;
         let mut request = client
             .put_parameter()
@@ -738,6 +759,44 @@ mod tests {
     fn config(uri: &str) -> AwspsConfig {
         let url = url::Url::parse(uri).unwrap();
         AwspsConfig::try_from(&ProviderUrl::new(url)).unwrap()
+    }
+
+    #[test]
+    fn parameter_size_respects_the_requested_tier() {
+        for (tier, limit) in [
+            (Some(AwspsTier::Standard), 4096),
+            (Some(AwspsTier::Advanced), 8192),
+            (Some(AwspsTier::IntelligentTiering), 8192),
+            (None, 8192),
+        ] {
+            let provider = AwspsProvider::new(AwspsConfig {
+                tier,
+                ..Default::default()
+            });
+            assert!(provider.check_value_size(limit).is_ok());
+            let error = provider
+                .check_value_size(limit + 1)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(&format!("{limit} bytes")), "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_default_openpgp_key_before_creating_a_client() {
+        let config = crate::config::GenerateConfig::Options(crate::config::GenerateOptions {
+            user_id: Some("Test".to_owned()),
+            ..Default::default()
+        });
+        let key = crate::generator::generate("openpgp_private_key", &config).unwrap();
+        let provider = AwspsProvider::new(AwspsConfig::default());
+        let error = provider
+            .set_parameter_async("/test/key", &key)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("8192 bytes"), "{error}");
+        assert!(error.contains("AWS Secrets Manager"), "{error}");
     }
 
     #[test]

@@ -93,6 +93,12 @@ awsps://[AWS_PROFILE@]REGION[?prefix=PREFIX][&template=TEMPLATE][&kms_key_id=KEY
 - `tier`: Optional `standard`, `advanced`, or `intelligent-tiering` value.
   Omitting it uses the account's Parameter Store default tier.
 
+[Parameter Store limits](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html)
+are 4 KB for standard parameters and 8 KB for advanced parameters. SecretSpec
+0.23+ checks the 4 KB limit for explicit `tier=standard` and rejects values
+over 8 KB for all tiers before contacting AWS. If you omit the tier, AWS
+applies your account's default to values between those limits.
+
 ### URI examples
 
 ```text
